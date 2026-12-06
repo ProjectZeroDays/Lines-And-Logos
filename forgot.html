@@ -142,7 +142,7 @@ async function requestReset(){
     const j=await r.json();
     if(j.error) return err('err1',j.error);
     const ok=document.getElementById('ok1'); ok.style.display='block';
-    ok.innerHTML=`Reset link sent to <b>${email}</b> (also in the server email outbox).<br><a href="${BASE}${j.resetUrl}">${j.resetUrl}</a>`;
+    ok.innerHTML=`If an account matches <b>${email}</b>, reset instructions have been sent.`;
   }catch{ err('err1','Cannot reach server. Start it with: node server.js (port 3001)'); }
 }
 function meter(){

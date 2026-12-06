@@ -37,7 +37,7 @@ A single zero-dependency Node.js server that runs the entire company: CRM and in
 - **31 AI agents with governance** — autonomy tiers, dollar caps, master + per-agent kill switches, audit trail, evaluation harness
 - **BYOK model routing** — 14 provider presets; OpenRouter free models are the default; local GGUF models can run on the same machine
 - **Honest by design** — no invented prices, testimonials, or certifications; verified data carries provenance; simulated email/SMS is clearly marked
-- **CRM seeded with 25 real qualified prospects** (16 fully researched: named facilities contacts, verified phones/emails/addresses)
+- **CRM starts empty** — add your own prospects; no sample data ships with the server
 - **256 API routes**, 38 pages, browser-verified desktop + mobile with zero console errors
 
 ## Deploy on a VPS (Debian/Ubuntu)
@@ -54,7 +54,7 @@ A single zero-dependency Node.js server that runs the entire company: CRM and in
 
 **Desktop & mobile apps:** `electron/` (Windows/macOS — login-first desktop app, standalone or remote-server mode) and `capacitor/` (Android/iOS client — asks for your server address once, then opens the login page). See each folder's README.
 
-**Demo data:** set `LL_DEMO_USERS=1` to seed the demo owner/crew accounts; fresh deployments start with no users by design.
+**Demo data:** fresh deployments start empty (no users, no records); the first visitor creates the owner via the setup screen. Demo accounts were removed.
 
 ## Table of contents
 
