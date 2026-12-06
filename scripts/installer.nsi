@@ -169,6 +169,7 @@ Section "Uninstall"
   keepData:
   RMDir /r "$INSTDIR\assets"
   RMDir /r "$INSTDIR\lib"
+  RMDir /r "$INSTDIR\src"
   RMDir /r "$INSTDIR\icons"
   RMDir /r "$INSTDIR\.well-known"
   Delete "$INSTDIR\*.html"

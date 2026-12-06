@@ -164,7 +164,8 @@ A single zero-dependency Node.js server that runs the entire company: CRM and in
 
 ```text
 lines-and-logos/
-├── server.js                  # The entire backend: 4,595 LOC, 256 routes, zero deps
+├── server.js                  # Entry point: loads src/* modules in order, sharing one `ctx`
+├── src/                       # Backend modules (seed, store, agents, routes, governance, router…), zero deps
 ├── start.sh / start.bat       # Launch scripts (Linux/macOS / Windows)
 ├── Dockerfile                 # Container packaging
 ├── package.json               # Metadata + release scripts

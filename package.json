@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "build": "mkdir -p dist && cp -f *.html *.png *.webmanifest sw.js dist/ && cp -rf assets icons data .well-known dist/ 2>/dev/null; ls dist/index.html",
-    "check": "for f in server.js lib/*.js studio/*.js; do node --check $f || exit 1; done",
+    "check": "for f in server.js src/*.js lib/*.js studio/*.js; do node --check $f || exit 1; done",
     "test": "node --test test studio/tests"
   },
   "engines": {

@@ -23,6 +23,7 @@ before(async () => {
   // run against a throwaway copy so tests never touch the real data/db.json
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'll-'));
   fs.cpSync(path.join(SRC, 'lib'), path.join(tmp, 'lib'), { recursive: true });
+  fs.cpSync(path.join(SRC, 'src'), path.join(tmp, 'src'), { recursive: true });
   fs.cpSync(path.join(SRC, 'assets'), path.join(tmp, 'assets'), { recursive: true });
   for (const f of ['server.js', 'package.json', 'index.html', 'sw.js']) fs.copyFileSync(path.join(SRC, f), path.join(tmp, f));
   child = spawn(process.execPath, ['server.js'], { cwd: tmp, env: { ...process.env, PORT: String(PORT), NODE_ENV: 'production', LL_ALLOWED_ORIGINS: 'https://app.example.com' }, stdio: 'ignore' });

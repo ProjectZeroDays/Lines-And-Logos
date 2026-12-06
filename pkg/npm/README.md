@@ -25,7 +25,7 @@ data/             default seed data
 
 ## Release checklist (owner)
 
-1. From repo root: `cp -r server.js lib app data pkg/npm/` (or wire a build step).
+1. From repo root: `cp -r server.js src lib app data pkg/npm/` (or wire a build step).
 2. `cd pkg/npm && npm version patch && npm publish --access public`
    (remove `"private": true` from package.json to publish).
 3. Tag the release: `git tag v1.0.0 && git push --tags`.

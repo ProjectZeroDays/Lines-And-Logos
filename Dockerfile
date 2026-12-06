@@ -12,6 +12,7 @@ WORKDIR /app
 
 # zero-dependency server — nothing to npm-install; .dockerignore keeps secrets and dev artifacts out
 COPY package.json server.js ./
+COPY src ./src
 COPY assets ./assets
 COPY lib ./lib
 COPY icons ./icons

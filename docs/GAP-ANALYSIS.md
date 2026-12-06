@@ -18,7 +18,7 @@ Legend: ✅ done in this change · ⚠️ open (needs owner decision/infra) · P
 | 12 | P1 | Security | `Access-Control-Allow-Origin: *` on all API responses | ✅ allowlist via `LL_ALLOWED_ORIGINS` (+ Capacitor origins); auth confirmed header-bearer only |
 | 13 | P1 | Security | No HSTS/CSRF/session expiry | ✅ HSTS when behind https; CSRF n/a (no cookies, Bearer header); staff tokens expire (`LL_SESSION_DAYS`, default 30) and rotate at login. ⚠️ per-device sessions, 2FA enforcement remain roadmap |
 | 14 | P1 | Scalability | Single JSON file DB, in-memory rate limiter, single process | ⚠️ acceptable for one tenant; plan Postgres before multi-instance |
-| 15 | P2 | Maintainability | `server.js` is 5.6k lines / 250+ routes in one file | ⚠️ partial: HTTP/static/CORS → `lib/http.js`, logging → `lib/logger.js`. Routes still share the in-memory `db` closure; splitting them needs a context/DI refactor and was not done blindly |
+| 15 | P2 | Maintainability | `server.js` was 5.6k lines / 250+ routes in one file | ✅ split into 12 ordered modules in `src/` sharing one `ctx` (generated mechanically with AST analysis; route table of 387 routes and all 172 parameterless GET responses verified identical to the original). ⚠️ modules are still large and coupled via `ctx`; next step is carving per-domain route files |
 | 16 | P2 | Docs | README opens with deploy section before the title/overview | ✅ title first; new env vars documented |
 | 17 | P2 | Perf | Static files read fully into memory, no caching/ETag/range for mp4 | ✅ streamed, ETag/304, Range, Cache-Control |
 | 18 | P2 | Observability | Plain `console.log`; no structured logs/metrics | ✅ structured logs + request log. ⚠️ no metrics endpoint |
@@ -26,7 +26,7 @@ Legend: ✅ done in this change · ⚠️ open (needs owner decision/infra) · P
 
 ## Top improvements (next)
 1. Purge contacts from git history (`git filter-repo`) before sharing the repo (#11).
-2. Finish splitting `server.js` routes into modules with explicit context (#15).
+2. Carve `src/*` into smaller per-domain route modules with narrower context (#15).
 3. Run axe/Lighthouse and fix contrast issues (#19).
 4. Move to Postgres + shared rate limiting before multi-instance deploys (#14).
 5. Add a metrics endpoint and per-route tests (#18).
