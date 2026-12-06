@@ -1,21 +1,3 @@
-## Deploy on a VPS (Debian/Ubuntu)
-
-**Option A — one-click .deb:** `sudo dpkg -i lines-logos_1.0.0-all.deb && sudo apt-get -f install` (asks for all API keys with signup/retrieval instructions, creates the service, starts on boot).
-
-**Option B — interactive installer:** `sudo bash scripts/install-vps.sh` (asks for port, optional domain with automatic HTTPS via Caddy, all API keys — everything skippable and redoable later in the app).
-
-**Option C — Docker:** `docker compose up -d --build` (data persists in the `lines-logos-data` volume; all keys optional via compose `environment:`).
-
-**Option D — Windows installer (NSIS):** run `LinesAndLogos-BusinessOS-Setup.exe` — bundles Node.js, installs to Program Files, optional start-menu/startup shortcuts and firewall rule. Rebuild with `makensis scripts/installer.nsi`.
-
-**First run:** open `http://<server-ip>:3001/login.html` — the first person to open it creates the owner account (one-time). The go-live checklist inside the app then handles Stripe live keys, Tax activation, and the webhook secret. API keys can be added any time at **Admin → Keys & Integrations** (signup links and retrieval steps built in).
-
-**Desktop & mobile apps:** `electron/` (Windows/macOS — login-first desktop app, standalone or remote-server mode) and `capacitor/` (Android/iOS client — asks for your server address once, then opens the login page). See each folder's README.
-
-**Demo data:** set `LL_DEMO_USERS=1` to seed the demo owner/crew accounts; fresh deployments start with no users by design.
-
----
-
 <pre align="center">
 ██╗     ██╗███╗   ██╗███████╗███████╗    ██╗      ██████╗  ██████╗  ██████╗ ███████╗
 ██║     ██║████╗  ██║██╔════╝██╔════╝    ██║     ██╔═══██╗██╔════╝ ██╔════╝ ██╔════╝
@@ -57,6 +39,22 @@ A single zero-dependency Node.js server that runs the entire company: CRM and in
 - **Honest by design** — no invented prices, testimonials, or certifications; verified data carries provenance; simulated email/SMS is clearly marked
 - **CRM seeded with 25 real qualified prospects** (16 fully researched: named facilities contacts, verified phones/emails/addresses)
 - **256 API routes**, 38 pages, browser-verified desktop + mobile with zero console errors
+
+## Deploy on a VPS (Debian/Ubuntu)
+
+**Option A — one-click .deb:** `sudo dpkg -i lines-logos_1.0.0-all.deb && sudo apt-get -f install` (asks for all API keys with signup/retrieval instructions, creates the service, starts on boot).
+
+**Option B — interactive installer:** `sudo bash scripts/install-vps.sh` (asks for port, optional domain with automatic HTTPS via Caddy, all API keys — everything skippable and redoable later in the app).
+
+**Option C — Docker:** `docker compose up -d --build` (data persists in the `lines-logos-data` volume; all keys optional via compose `environment:`).
+
+**Option D — Windows installer (NSIS):** run `LinesAndLogos-BusinessOS-Setup.exe` — bundles Node.js, installs to Program Files, optional start-menu/startup shortcuts and firewall rule. Rebuild with `makensis scripts/installer.nsi`.
+
+**First run:** open `http://<server-ip>:3001/login.html` — the first person to open it creates the owner account (one-time). The go-live checklist inside the app then handles Stripe live keys, Tax activation, and the webhook secret. API keys can be added any time at **Admin → Keys & Integrations** (signup links and retrieval steps built in).
+
+**Desktop & mobile apps:** `electron/` (Windows/macOS — login-first desktop app, standalone or remote-server mode) and `capacitor/` (Android/iOS client — asks for your server address once, then opens the login page). See each folder's README.
+
+**Demo data:** set `LL_DEMO_USERS=1` to seed the demo owner/crew accounts; fresh deployments start with no users by design.
 
 ## Table of contents
 
@@ -166,7 +164,8 @@ A single zero-dependency Node.js server that runs the entire company: CRM and in
 
 ```text
 lines-and-logos/
-├── server.js                  # The entire backend: 4,595 LOC, 256 routes, zero deps
+├── server.js                  # Entry point: loads src/* modules in order, sharing one `ctx`
+├── src/                       # Backend modules (seed, store, agents, routes, governance, router…), zero deps
 ├── start.sh / start.bat       # Launch scripts (Linux/macOS / Windows)
 ├── Dockerfile                 # Container packaging
 ├── package.json               # Metadata + release scripts
@@ -236,6 +235,9 @@ All configuration is environment variables — no config files required.
 | `LLAMA_PORT` | `11540` | Local inference server port (bound to 127.0.0.1) |
 | `JWT_SECRET` | *(demo value)* | Token signing secret — **set before any real use** |
 | `CRON_SECRET` | *(unset)* | If set, `/api/cron/*` requires `?key=` |
+| `LL_ALLOWED_ORIGINS` | *(unset)* | Comma-separated extra origins allowed to call the API cross-origin (Capacitor origins are built in). Same-origin needs nothing. |
+| `LL_SESSION_DAYS` | `30` | Staff session token lifetime; expired tokens require a new login |
+| `LOG_LEVEL` / `LOG_FORMAT` | `info` / `json` in production | `debug\|info\|warn\|error`; `json` or `text` |
 
 Provider keys are **not** env vars — they are owner-managed in the product (Admin → Settings → AI Providers), stored masked, never returned by the API.
 
@@ -390,14 +392,14 @@ agent: Here's what I found in the books: $214.50 → Hilton Garden Inn on 2026-1
 - **Usage** — `db.settings.aiUsage`: per-provider requests/tokens/errors per day.
 - **Email/SMS (simulated)** — `db.emails`, `db.notifications` with status; nothing leaves the machine until Phase 3 wiring.
 - **Retention** — chats and uploads older than 30 days are purged automatically (daily cron); memory bank capped at 800 facts with dedupe.
-- **Server console** — boot diagnostics and unhandled errors only; no request logging by default.
+- **Server console** — structured logs (`lib/logger.js`): one line per request (method, path without query, status, ms), plus boot diagnostics and errors. Set `LOG_FORMAT=json` for log shippers.
 
 ## Security considerations
 
 **Current posture (honest):** demo-grade auth suitable for evaluation, **not** for production secrets or real customer PII.
 
 - ✅ Central role gate (OWNER/ADMIN/EDITOR/VIEWER) on every non-public route; public-write allowlist; consent enforcement (email/SMS/analytics all opt-gated); masked API keys (never returned, never logged); per-key rate limiting; 30-day retention sweep; SVG sanitization on uploads; magic-byte sniffing on resumes; local model bound to 127.0.0.1.
-- ⚠️ Tokens are localStorage demo tokens with a hardcoded dev secret; passwords are seeded plaintext; no TLS termination; no CSRF tokens; JSON file is world-readable if the host is.
+- ⚠️ Tokens are localStorage demo tokens with a hardcoded dev secret; passwords are seeded plaintext; TLS is terminated by your reverse proxy (Caddy in `deploy/`; HSTS is sent automatically when `X-Forwarded-Proto: https`); there are no CSRF tokens because auth is an `Authorization: Bearer` header, never a cookie (staff tokens expire after `LL_SESSION_DAYS`); CORS is an explicit allowlist; JSON file is world-readable if the host is.
 
 **Hardening roadmap (Phase 3 — gate before real data):** bcrypt password hashing + server-side sessions, JWT secret rotation, HTTPS + HSTS, CSRF tokens, per-IP rate limits, field-level PII encryption, Postgres + migrations + backups/restore drill, signed webhooks for live providers, structured audit export.
 
@@ -536,7 +538,7 @@ It holds 25 real, researched prospects (school districts, YMCAs, churches, parks
 
 1. Branch: `feat/<scope>-<summary>` · `fix/<scope>-<summary>` · `sec/<scope>-<summary>`
 2. Commits: conventional — `feat(agents): add eval harness scenario for refunds`
-3. Before PR: `node --check server.js` clean; browser pass on affected pages (desktop + mobile, zero console errors); **no invented claims** (prices, testimonials, certifications) — verify or mark pending; docs updated with the code.
+3. Before PR: `npm run check && npm test` green (also run by CI); browser pass on affected pages (desktop + mobile, zero console errors); **no invented claims** (prices, testimonials, certifications) — verify or mark pending; docs updated with the code.
 4. PRs describe security impact first. Every new public POST route must declare its place in the `PUBLIC_PATHS` allowlist.
 
 ## Code of conduct

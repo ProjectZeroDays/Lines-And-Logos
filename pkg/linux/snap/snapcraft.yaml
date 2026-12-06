@@ -27,7 +27,7 @@ parts:
     stage-packages:
       - nodejs
     override-build: |
-      cp -r $SNAPCRAFT_PART_SRC/server.js $SNAPCRAFT_PART_SRC/lib \
+      cp -r $SNAPCRAFT_PART_SRC/server.js $SNAPCRAFT_PART_SRC/src $SNAPCRAFT_PART_SRC/lib \
             $SNAPCRAFT_PART_SRC/app $SNAPCRAFT_PART_SRC/data \
             $SNAPCRAFT_PART_INSTALL/
       mkdir -p $SNAPCRAFT_PART_INSTALL/bin

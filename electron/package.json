@@ -25,7 +25,7 @@
         "to": "app",
         "filter": [
           "server.js", "package.json", "*.html", "*.png",
-          "assets/**", "lib/**", "icons/**", ".well-known/**",
+          "assets/**", "src/**", "lib/**", "icons/**", ".well-known/**",
           "sw.js", "manifest.webmanifest", "sitemap.xml", "robots.txt"
         ]
       }

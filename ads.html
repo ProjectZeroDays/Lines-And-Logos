@@ -374,7 +374,7 @@ function exportAd(kind){
 /* ---------- brand thumbs + gallery ---------- */
 function renderBrandThumbs(){
   const list=BRAND.assets.filter(a=>a.kind!=='gif');
-  OS.$('#brandThumbs').innerHTML=list.map(a=>`<img src="${a.file}" data-src="${a.file}" title="${esc(a.label)}" onclick="loadBg('${a.file}')" class="${a.file===selBrand?'sel':''}">`).join('');
+  OS.$('#brandThumbs').innerHTML=list.map(a=>`<img src="${a.file}" data-src="${a.file}" alt="${esc(a.label)}" title="${esc(a.label)}" onclick="loadBg('${a.file}')" class="${a.file===selBrand?'sel':''}">`).join('');
 }
 async function loadGallery(){
   try{
@@ -382,7 +382,7 @@ async function loadGallery(){
     galleryPhotos=(g||[]).filter(x=>x.url&&x.status==='approved');
   }catch(e){galleryPhotos=[];}
   if(galleryPhotos.length){
-    OS.$('#galThumbs').innerHTML=galleryPhotos.map((x,i)=>`<img src="${esc(x.url)}" data-src="${esc(x.url)}" title="${esc(x.caption||'Gallery photo')}" onclick="loadBg(this.dataset.src)">`).join('');
+    OS.$('#galThumbs').innerHTML=galleryPhotos.map((x,i)=>`<img src="${esc(x.url)}" data-src="${esc(x.url)}" alt="${esc(x.caption||'Gallery photo')}" title="${esc(x.caption||'Gallery photo')}" onclick="loadBg(this.dataset.src)">`).join('');
     OS.$('#galNote').textContent=`${galleryPhotos.length} consent-approved photo(s) available.`;
   }else{
     OS.$('#galThumbs').innerHTML='';
@@ -472,5 +472,6 @@ OS.boot('ads','Ad Manager',async()=>{
 });
 </script>
 <script src="assets/pwa.js" defer></script>
+<script src="assets/a11y.js" defer></script>
 </body>
 </html>

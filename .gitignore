@@ -9,3 +9,6 @@ releases/*.zip
 releases/SHA256SUMS.txt
 .DS_Store
 .env
+data/db.json.tmp
+data/db.json.corrupt-*
+data/db.json
