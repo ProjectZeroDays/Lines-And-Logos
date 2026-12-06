@@ -109,12 +109,7 @@ input:focus{border-color:var(--blue-hi);box-shadow:0 0 0 3px rgba(45,91,255,.2)}
       <a class="back" style="margin-top:0" href="forgot.html">Forgot password?</a>
     </div>
 
-    <div class="hint" id="demoHint" style="display:none">
-      <span style="font-weight:700;letter-spacing:.1em;font-size:11px;color:var(--yellow)">LOCAL DEMO ACCESS</span><br>
-      Credentials — <code>admin@linesandlogos.com</code> / <code>onepaint</code><br>
-      Tokens — crew <code>demo-crew-token</code> · client <code>demo-client-token</code> · partner <code>demo-partner-token</code><br>
-      Not a partner yet? <a href="partners.html" style="color:var(--cyan);text-decoration:none">Earn with us →</a>
-    </div>
+    <div class="hint">Not a partner yet? <a href="partners.html" style="color:var(--cyan);text-decoration:none">Earn with us →</a></div>
   </div>
 </main>
 
@@ -191,11 +186,6 @@ function togglePw(){
   t.textContent=show?'Hide':'Show';
   t.setAttribute('aria-label', show?'Hide password':'Show password');
 }
-/* Demo credentials appear ONLY on local/staging — never on the production host */
-(function(){
-  const local=['localhost','127.0.0.1',''].includes(location.hostname)||location.hostname.endsWith('.local');
-  if(local||new URLSearchParams(location.search).has('demo')) document.getElementById('demoHint').style.display='block';
-})();
 async function passkeyLogin(){
   err('');
   const email=document.getElementById('email').value.trim();
@@ -206,7 +196,7 @@ async function passkeyLogin(){
     if(r.error) return err('Passkey not recognized.');
     localStorage.setItem('ll_token',r.token); localStorage.setItem('ll_user',JSON.stringify(r.user));
     location.href='dashboard.html';
-  }catch{ err('Passkey sign-in needs the live server. Use the demo credentials below to explore this preview.'); }
+  }catch{ err('Cannot reach the server. Please try again.'); }
 }
 async function login(){
   err('');
@@ -219,13 +209,15 @@ async function login(){
       localStorage.setItem('ll_token',r.token); localStorage.setItem('ll_user',JSON.stringify(r.user));
       location.href='dashboard.html';
     } else if(role==='contractor'){
-      const tok=token.value.trim()||'demo-crew-token';
+      const tok=token.value.trim();
+      if(!tok) return err('Enter your crew portal token.');
       const r=await API('/api/portal/'+tok);
       if(r.error) return err('Invalid portal token.');
       localStorage.setItem('ll_portal',tok);
       location.href='portal.html?token='+encodeURIComponent(tok)+'&name='+encodeURIComponent(r.name);
     } else if(role==='client'){
-      const tok=token.value.trim()||'demo-client-token';
+      const tok=token.value.trim();
+      if(!tok) return err('Enter your client portal token.');
       const r=await API('/api/client/'+tok);
       if(r.error) return err('Invalid client portal token.');
       sessionStorage.setItem('ll_client_token',tok);
@@ -239,37 +231,8 @@ async function login(){
       localStorage.setItem('ll_affiliate',tok);
       location.href='affiliate.html?token='+encodeURIComponent(tok);
     }
-  }catch(e){ offlineDemo(); }
+  }catch(e){ err('Cannot reach the server. Please try again.'); }
   finally{ btn.disabled=false; btn.textContent='Sign In →'; }
-}
-/* The published preview is static hosting with no Node backend — when the API
-   is unreachable, validate the demo credentials locally so sign-in still works. */
-function offlineDemo(){
-  if(role==='admin'){
-    if(document.getElementById('email').value.trim().toLowerCase()==='admin@linesandlogos.com' && document.getElementById('password').value==='onepaint'){
-      localStorage.setItem('ll_token','demo-admin-token');
-      localStorage.setItem('ll_user',JSON.stringify({name:'Admin',role:'admin',email:'admin@linesandlogos.com'}));
-      location.href='dashboard.html';
-    } else {
-      err('This hosted preview has no live server — sign in with the demo credentials below to explore.');
-    }
-    return;
-  }
-  if(role==='contractor'){
-    const tok=document.getElementById('token').value.trim()||'demo-crew-token';
-    localStorage.setItem('ll_portal',tok);
-    location.href='portal.html?token='+encodeURIComponent(tok)+'&name='+encodeURIComponent('Demo Crew');
-    return;
-  }
-  if(role==='client'){
-    const tok=document.getElementById('token').value.trim()||'demo-client-token';
-    sessionStorage.setItem('ll_client_token',tok);
-    location.href='customer.html';
-    return;
-  }
-  const tok=document.getElementById('token').value.trim()||'demo-partner-token';
-  localStorage.setItem('ll_affiliate',tok);
-  location.href='affiliate.html?token='+encodeURIComponent(tok);
 }
 document.getElementById('password').addEventListener('keydown',e=>{if(e.key==='Enter')login()});
 

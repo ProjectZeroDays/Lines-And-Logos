@@ -75,7 +75,7 @@ tr:last-child td{border-bottom:none}
     <button class="btn btn-ghost" style="padding:8px 16px;font-size:12px" onclick="signOut()">Sign out</button>
   </div>
 
-  <div class="demo-banner" id="demoBanner">Preview mode — viewing demo data. Actions are disabled and nothing is saved.</div>
+  <div class="demo-banner" id="demoBanner">Could not load your partner dashboard. Check your link or sign in again at login.html. Actions are disabled.</div>
 
   <nav class="subnav" aria-label="Dashboard sections">
     <a href="#link">Referral Link</a><a href="#add-lead">Add Lead</a><a href="#pipeline">Pipeline</a><a href="#commissions">Commissions</a><a href="#payout">Payouts</a>
@@ -153,11 +153,7 @@ const RATE = 0.10, MIN_PAYOUT = 50;
 const qs = new URLSearchParams(location.search);
 let TOKEN = qs.get('token') || sessionStorage.getItem('ll_partner') || '';
 if (qs.get('token')){ sessionStorage.setItem('ll_partner', TOKEN); history.replaceState({}, document.title, location.pathname); }  /* never leave tokens in the URL */
-const DEMO = {
-  code:'RAMSEY10', name:'Coach Mike Ramsey', method:'ACH •••• 4471', offline:true,
-  pipeline:[{contact:'Marcus Bell',facility:'Bellevue Baptist Church',email:'mbell@bellevue.org',interest:'Donor Wall + Wraps',score:74,stage:'Contacted'}],
-  jobs:[{job:'MSCS — Gym Refresh (3 gyms)',basis:86500,status:'Pending',at:'today'},{job:'U of M — Parking Lot Striping',basis:12750,status:'Paid',at:'2026-10-15'}]
-};
+const EMPTY = { code:'', name:'', method:'', offline:true, pipeline:[], jobs:[] };
 let D = null, payoutRequested = false;
 const $ = id => document.getElementById(id);
 const money = n => '$' + Math.round(n).toLocaleString();
@@ -167,7 +163,7 @@ function status(m,err){const s=$('status');s.textContent=m;s.style.display='bloc
 
 async function boot(){
   let data = null;
-  if (TOKEN && TOKEN !== 'demo-partner-token'){
+  if (TOKEN){
     try{ const r = await fetch('/api/referrals/'+encodeURIComponent(TOKEN)); if (r.ok) data = await r.json(); }catch(e){}
   }
   if (data && data.data){   /* real engine summary */
@@ -176,12 +172,12 @@ async function boot(){
       pipeline:(data.data.attributions||[]).slice(0,10).map(a=>({contact:a.referredName||'—',facility:a.landingPath||'—',email:a.email||'',interest:'Referred visit',score:null,stage:'New'})),
       jobs:(data.data.ledger||[]).map(l=>({job:l.invoiceId,basis:l.grossAmountCents/100,status:l.status==='PAID'?'Paid':'Pending',at:l.createdAt.slice(0,10)})) };
   } else {
-    D = DEMO;
+    D = EMPTY;
     $('demoBanner').classList.add('show');
   }
   $('codeBadge').textContent = D.code.toUpperCase();
-  $('refLink').textContent = 'https://linesandlogosteam.com/?ref=' + D.code;
-  $('refCode').textContent = D.code;
+  $('refLink').textContent = D.code ? 'https://linesandlogosteam.com/?ref=' + D.code : '—';
+  $('refCode').textContent = D.code || '—';
   $('pMethod').value = D.method;
   render();
   if (D.offline) ['addLeadBtn','payoutBtn','saveMethodBtn'].forEach(id=>$(id).disabled = true);

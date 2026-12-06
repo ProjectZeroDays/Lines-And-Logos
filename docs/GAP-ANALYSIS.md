@@ -30,3 +30,13 @@ Legend: ✅ done in this change · ⚠️ open (needs owner decision/infra) · P
 3. Run axe/Lighthouse and fix contrast issues (#19).
 4. Move to Postgres + shared rate limiting before multi-instance deploys (#14).
 5. Add a metrics endpoint and per-route tests (#18).
+
+## Update: simulated data removal
+- ✅ Server seed now empty (no users, accounts, prospects, invoices, activity…); only settings and reusable templates (checklists, wiki SOPs) remain. `LL_DEMO_USERS` removed.
+- ✅ `/api/forgot` no longer returns the reset link (account-takeover risk).
+- ⚠️ Open: client-side demo mode in `assets/os.js` (`demoSeed`, `?demo=1`, `portal-views.js`, `affiliate.html`, `login.html` demo tokens) still ships sample data; simulated Stripe/QuickBooks/SMS modes remain labeled "simulated"; metrics endpoint, rate-limit eviction, axe contrast run, `npm audit` not done.
+
+
+## Update: integrations, demo removal, hardening
+Done: real Stripe (checkout/invoice/overview/webhook sig + idempotency), QuickBooks Online OAuth2 (state CSRF, token refresh, tax sync, revoke), Twilio SMS (+2FA, webhook sig); shared retrying HTTP client; secrets redacted from settings API; client-side demo mode/data removed (os.js, login, portal, affiliate, newsletter, golive); `/api/ready`, `/api/metrics`; rate limiter with eviction + public-write limiter; stricter login validation. Tests: 56 passing with mocked HTTP.
+Remaining: contacts still exist in git history (manual purge needed); email delivery (outbox only); Postgres/multi-instance (QBO state and rate limits are in-memory); `npm audit` for capacitor/pkg needs lockfiles; axe/Lighthouse run not performed (browser could not reach a local server); frontend comparison with linesnlogos.kimi.page blocked (DNS unresolvable here).

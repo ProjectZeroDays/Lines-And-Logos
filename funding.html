@@ -84,13 +84,13 @@ async function viewDoc(id){
 }
 
 async function renderPlaybook(){
-  const pb = isLive() ? await raw('/api/funding/playbook').catch(()=>[]) : demoPb();
+  const pb = isLive() ? await raw('/api/funding/playbook').catch(()=>[]) : defaultPlaybook();
   $('#view').innerHTML = pb.map(s=>`<div class="pb-stage"><h3>${esc(s.stage)}</h3>
     <ol>${s.steps.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>
     ${(s.resources||[]).map(r=>`<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.name)} ↗</a>`).join(' · ')}
   </div>`).join('');
 }
-function demoPb(){ return [
+function defaultPlaybook(){ return [
   {stage:'1. Prepare the pack',steps:['Generate the three documents — most lenders ask for exactly these','Export P/L from Finance; gather tax returns + COIs','Fix the cheapest gaps: Google reviews + GBP verification'],resources:[{name:'SBA loan checklist',url:'https://www.sba.gov/business-guide/plan-your-business/small-business-loans-grants'}]},
   {stage:'2. Start with free advisors',steps:['Book a FREE TN SBDC advisor (tnsbdc.org)','Memphis: HOPE Enterprise Corp — local CDFI','Ask your bank for an SBA 7(a)'],resources:[{name:'SBA Lender Match',url:'https://lenders.sba.gov/'}]},
 ]; }
@@ -151,7 +151,7 @@ function editProfile(){
       annualRevenue: +$('#fp_rev').value || null, veteran: $('#fp_vet').checked, womanOwned: $('#fp_woman').checked,
       minorityOwned: $('#fp_min').checked, ruralLocation: $('#fp_rural').checked };
     if (isLive()) { const r = await raw('/api/funding/profile', { method:'POST', body: JSON.stringify(body) }); toast(r.newEligible ? 'Profile saved — ' + r.newEligible + ' new grant match(es)!' : 'Profile saved — grants re-matched'); }
-    else toast('Profile saved (demo)');
+    else toast('Sign in to save your profile');
     closeModal(); if (TAB==='grants') renderGrants();
   });
 }

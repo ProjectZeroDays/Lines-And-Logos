@@ -15,16 +15,25 @@ function stripeKeys(){
 const stripeConfigured = () => !!stripeKeys().secret;
 const maskStripeKey = (k) => !k ? '' : (k.length <= 12 ? '••••' + k.slice(-4) : k.slice(0, 8) + '…' + k.slice(-4));
 
+const { request } = require('../lib/net');
+const stripeBase = () => (process.env.STRIPE_API_BASE || 'https://api.stripe.com/v1').replace(/\/$/, '');
 async function stripeApi(method, path, params, idempotencyKey){
   const { secret } = stripeKeys();
-  const body = params ? new URLSearchParams(Object.entries(params).filter(([,v]) => v !== undefined && v !== null && v !== '')).toString() : '';
-  const headers = { 'Authorization': 'Bearer ' + secret, 'Content-Type': 'application/x-www-form-urlencoded' };
+  if (!secret) { const e = new Error('Stripe not configured'); e.code = 'NOT_CONFIGURED'; throw e; }
+  const qs = params ? new URLSearchParams(Object.entries(params).filter(([,v]) => v !== undefined && v !== null && v !== '')).toString() : '';
+  const headers = { 'Authorization': 'Bearer ' + secret };
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
-  const r = await fetch('https://api.stripe.com/v1' + path, { method, headers, body: body || undefined });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error('Stripe ' + path + ': ' + ((j.error && j.error.message) || ('HTTP ' + r.status)));
-  return j;
+  const isGet = method === 'GET';
+  if (!isGet) headers['Content-Type'] = 'application/x-www-form-urlencoded';
+  try {
+    const r = await request(stripeBase() + path + (isGet && qs ? '?' + qs : ''),
+      { method, headers, body: isGet ? undefined : (qs || undefined), idempotent: isGet || !!idempotencyKey });
+    return r.json || {};
+  } catch (e) {
+    throw new Error('Stripe ' + path + ': ' + ((e.body && e.body.error && e.body.error.message) || e.message));
+  }
 }
+ctx.stripeApi = stripeApi; ctx.stripeConfigured = () => !!stripeKeys().secret;
 
 routes['GET /api/stripe/status'] = async (req,res) => {
   const k = stripeKeys();
@@ -45,7 +54,7 @@ routes['POST /api/stripe/config'] = async (req,res) => {   // staff-gated by the
 
 routes['POST /api/stripe/checkout'] = async (req,res) => {
   if (!stripeConfigured())
-    return json(res,200,{ simulated:true, url:null, reason:'Stripe keys not configured — add them in Admin → Settings → Integrations (or STRIPE_* env vars)' });
+    return json(res,503,{ configured:false, error:'Stripe is not configured — set STRIPE_SECRET_KEY (see README)' });
   const b = await body(req);
   const inv = ctx.db.invoices.find(x => x.id === b.invoiceId);
   if (!inv) return json(res,404,{ error:'Invoice not found' });
@@ -68,10 +77,10 @@ routes['POST /api/stripe/checkout'] = async (req,res) => {
   if (wantTax) params['automatic_tax[enabled]'] = 'true';           // Stripe Tax — sales tax by billing address
   params['billing_address_collection'] = 'required'; // address required for tax calculation
   try {
-    const session = await stripeApi('POST', '/checkout/sessions', params);
+    const session = await stripeApi('POST', '/checkout/sessions', params, 'll-co-' + inv.id + '-' + crypto.createHash('sha256').update(JSON.stringify(params)).digest('hex').slice(0, 24));
     logActivity('Stripe checkout session created for ' + inv.id + (inv.customer ? ' (' + inv.customer + ')' : ''));
     save();
-    json(res,200,{ url: session.url, sessionId: session.id, simulated:false });
+    json(res,200,{ url: session.url, sessionId: session.id, configured:true });
   } catch (e) {
     json(res,502,{ error: String(e.message || e), hint: 'If this mentions automatic tax, activate Stripe Tax on the account (Dashboard → Tax) or send tax:false to skip it.' });
   }
@@ -81,7 +90,7 @@ routes['POST /api/stripe/checkout'] = async (req,res) => {
    reminders, Stripe Tax) from an OS invoice. Draft → items → finalize; Stripe emails the link. */
 routes['POST /api/stripe/invoice'] = async (req,res) => {
   if (!stripeConfigured())
-    return json(res,200,{ simulated:true, url:null, reason:'Stripe keys not configured — add them in Admin → Settings → Integrations (or STRIPE_* env vars / .env)' });
+    return json(res,503,{ configured:false, error:'Stripe is not configured — set STRIPE_SECRET_KEY (see README)' });
   const b = await body(req);
   const inv = ctx.db.invoices.find(x => x.id === b.invoiceId);
   if (!inv) return json(res,404,{ error:'Invoice not found' });
@@ -89,7 +98,7 @@ routes['POST /api/stripe/invoice'] = async (req,res) => {
   if (inv.stripeInvoiceId){   // already sent — refresh and return the existing hosted page
     try {
       const cur = await stripeApi('GET', '/invoices/' + encodeURIComponent(inv.stripeInvoiceId));
-      return json(res,200,{ url: cur.hosted_invoice_url, stripeInvoiceId: cur.id, status: cur.status, simulated:false, alreadySent:true });
+      return json(res,200,{ url: cur.hosted_invoice_url, stripeInvoiceId: cur.id, status: cur.status, configured:true, alreadySent:true });
     } catch (e) { /* fall through and re-send */ }
   }
   const wantTax = b.tax !== false;
@@ -152,7 +161,7 @@ routes['POST /api/stripe/invoice'] = async (req,res) => {
     if (inv.status !== 'paid') inv.status = 'sent';
     logActivity('Stripe invoice ' + sent.number + ' sent for ' + inv.id + ' (' + name + ') — due in ' + termsDays + 'd');
     save();
-    json(res,200,{ url: sent.hosted_invoice_url, pdf: sent.invoice_pdf || null, stripeInvoiceId: sent.id, number: sent.number, status: sent.status, simulated:false });
+    json(res,200,{ url: sent.hosted_invoice_url, pdf: sent.invoice_pdf || null, stripeInvoiceId: sent.id, number: sent.number, status: sent.status, configured:true });
   } catch (e) {
     inv.stripeAttempts = (inv.stripeAttempts || 0) + 1;   // next attempt gets a fresh idempotency key
     save();
@@ -201,7 +210,12 @@ routes['POST /api/stripe/webhook'] = async (req,res) => {
   const raw = (await readRaw(req, 1024 * 1024)).toString('utf8');
   if (!verifyStripeSig(raw, req.headers['stripe-signature'], k.webhook))
     return json(res,400,{ error:'Invalid webhook signature' });
-  const event = JSON.parse(raw);
+  let event;
+  try { event = JSON.parse(raw); } catch { return json(res,400,{ error:'Invalid JSON' }); }
+  // idempotency: Stripe retries deliveries, so each event id is processed once
+  const seen = (ctx.db.stripeEvents ||= []);
+  if (event.id && seen.includes(event.id)) return json(res,200,{ received:true, duplicate:true });
+  if (event.id){ seen.push(event.id); if (seen.length > 1000) seen.splice(0, seen.length - 1000); }
   const findInv = meta => (meta && (meta.os_invoice_id || meta.invoiceId)) ? ctx.db.invoices.find(x => x.id === (meta.os_invoice_id || meta.invoiceId)) : null;
   const markPaid = (inv, amountDollars, taxDollars, method, ref) => {
     if (!inv || inv.status === 'paid') return;
@@ -273,6 +287,7 @@ routes['POST /api/stripe/webhook'] = async (req,res) => {
       break;
     }
   }
+  save();
   json(res,200,{ received:true, type: event.type });
 };
 

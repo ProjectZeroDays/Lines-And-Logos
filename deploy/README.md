@@ -21,7 +21,7 @@ The app baseline is ~120MB RSS; the local AI model needs a 4GB+ tier — use Ope
 
 ## After deploy checklist
 1. `curl -s localhost:3001/api/health` → `{"ok":true,...}`
-2. Log in at `https://YOURDOMAIN/dashboard.html` (admin@linesandlogos.com / onepaint — change immediately)
+2. Log in at `https://YOURDOMAIN/dashboard.html` (first visit creates the owner account)
 3. Admin → Settings → Integrations: Stripe keys, Google/Workspace creds
 4. DNS: A-record → server IP; the Caddyfile handles TLS + www redirect
 5. Backups: `data/backups/` rotates automatically; copy the volume off-box for real DR

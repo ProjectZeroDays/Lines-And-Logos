@@ -286,7 +286,7 @@ function chatAnswer(msg){
     const open = ctx.db.financialAlerts.filter(a => a.status === 'open');
     const pend = ctx.db.payouts.filter(p => p.status === 'pending');
     return `Financial Watchdog: ${open.length} open alert(s).\n` + (open.length ? open.slice(0,5).map(a => `  • [${a.severity}] ${a.title}`).join('\n') + '\n' : '')
-      + `Contractor payouts pending: ${pend.length} (${money(pend.reduce((s,p)=>s+p.amount,0))}).\nStripe feed: ${process.env.STRIPE_SECRET_KEY ? 'LIVE' : 'simulated (set STRIPE_SECRET_KEY for live account monitoring)'}. Full detail on Admin → Integrations.`;
+      + `Contractor payouts pending: ${pend.length} (${money(pend.reduce((s,p)=>s+p.amount,0))}).\nStripe feed: ${process.env.STRIPE_SECRET_KEY ? 'LIVE' : 'not configured (set STRIPE_SECRET_KEY)'}. Full detail on Admin → Integrations.`;
   }
   if (/tax/.test(m)) {
     const qb = ctx.db.settings.integrations.quickbooks;

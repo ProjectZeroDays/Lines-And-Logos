@@ -11,7 +11,7 @@ First complete packaging of the Lines & Logos Business OS.
 ## What's inside
 - Zero-dependency Node server (`server.js`) — the entire back office: CRM/pipeline, quotes→invoices→payments, full ATS with resume uploads and candidate self-booking, field ops (dispatch, trips, per-diem), payroll/taxes/filings, vendor/dropship/inventory, corporate book + registered agent, affiliate commissions, AI agent workforce with governance (kill switches, audit trail, eval harness), BYOK AI provider panel (OpenRouter free default, 13 presets incl. local HF model hosting), persistent memory bank, spend audit + transaction Q&A, SEO audit engine, public marketing site with consent-gated analytics.
 - Seeded with **25 real qualified prospects** (16 fully researched with named facilities contacts and verified provenance).
-- Demo logins: `admin@linesandlogos.com / onepaint`, `crew@linesandlogos.com / onepaint`.
+- No default logins: first run creates the owner account.
 
 ## Run it
 - `node server.js` (or `start.sh` / `start.bat`) → http://localhost:3001

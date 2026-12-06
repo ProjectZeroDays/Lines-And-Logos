@@ -37,7 +37,7 @@ A single zero-dependency Node.js server that runs the entire company: CRM and in
 - **31 AI agents with governance** — autonomy tiers, dollar caps, master + per-agent kill switches, audit trail, evaluation harness
 - **BYOK model routing** — 14 provider presets; OpenRouter free models are the default; local GGUF models can run on the same machine
 - **Honest by design** — no invented prices, testimonials, or certifications; verified data carries provenance; simulated email/SMS is clearly marked
-- **CRM seeded with 25 real qualified prospects** (16 fully researched: named facilities contacts, verified phones/emails/addresses)
+- **CRM starts empty** — add your own prospects; no sample data ships with the server
 - **256 API routes**, 38 pages, browser-verified desktop + mobile with zero console errors
 
 ## Deploy on a VPS (Debian/Ubuntu)
@@ -54,7 +54,7 @@ A single zero-dependency Node.js server that runs the entire company: CRM and in
 
 **Desktop & mobile apps:** `electron/` (Windows/macOS — login-first desktop app, standalone or remote-server mode) and `capacitor/` (Android/iOS client — asks for your server address once, then opens the login page). See each folder's README.
 
-**Demo data:** set `LL_DEMO_USERS=1` to seed the demo owner/crew accounts; fresh deployments start with no users by design.
+**Demo data:** fresh deployments start empty (no users, no records); the first visitor creates the owner via the setup screen. Demo accounts were removed.
 
 ## Table of contents
 
@@ -207,22 +207,7 @@ node server.js
 # → Public site:  http://localhost:3001/index.html
 ```
 
-**Demo logins** (change before any real use — see Security):
-
-| Role | Email | Password |
-| --- | --- | --- |
-| Admin / Owner | `admin@linesandlogos.com` | `onepaint` |
-| Crew | `crew@linesandlogos.com` | `crew2026` |
-
-## Dependencies
-
-**Runtime: none.** The server uses only Node.js built-ins (`http`, `fs`, `path`, `crypto`).
-
-| Category | Component | Purpose |
-| --- | --- | --- |
-| Optional local inference | `llama.cpp` `llama-server` binary | Local Hugging Face GGUF hosting (BYOK `localhf` preset). Download the Ubuntu-x64 tarball into `$LLAMA_HOME/bin`, GGUF weights into `$LLAMA_HOME/models`. Not required for any other feature. |
-| Optional native shells | Electron / Capacitor config | Desktop/mobile wrappers; the web app is fully functional without them. |
-| Browser-verified | Chromium (Playwright) | Used in development for the desktop+mobile regression matrix; not a runtime dependency. |
+**First run:** the app starts empty. Open `/dashboard.html` and create the owner account (one-time setup, 12+ char password). There are no default or demo credentials.
 
 ## Configuration
 

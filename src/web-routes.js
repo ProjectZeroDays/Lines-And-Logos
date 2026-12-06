@@ -2,10 +2,14 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const twilio = require('../lib/twilio');
+const { redact, stripWritable } = require('../lib/redact');
 const httpLib = require('../lib/http');
+const { createLimiter, clientIp } = require('../lib/ratelimit');
+const loginLimiter = createLimiter({ windowMs: 300000, max: 6 });
 
 module.exports = function (ctx) {
-const { ROOT, STAFF, acctName, addInquiry, affByCode, affPct, agentDiscover, agentRun, agents, analyzeInquiry, analyzeText, auditInventory, auth, body, buildQuote, calendarEvents, collRoutes, consumeMaterials, creditAffiliate, daysOverdue, empName, gate, hash, invPaid, issueStaffToken, json, logActivity, loginBuckets, notify, notifyAffiliate, pushToRole, respondInquiry, routes, save, scryptHash, sendEmail, sendHirePackage, serviceBrain, uid, verifyPassword } = ctx;
+const { ROOT, STAFF, acctName, addInquiry, affByCode, affPct, agentDiscover, agentRun, agents, analyzeInquiry, analyzeText, auditInventory, auth, body, buildQuote, calendarEvents, collRoutes, consumeMaterials, creditAffiliate, daysOverdue, empName, gate, hash, invPaid, issueStaffToken, json, logActivity, notify, notifyAffiliate, pushToRole, respondInquiry, routes, save, scryptHash, sendEmail, sendHirePackage, serviceBrain, uid, verifyPassword } = ctx;
 ctx.serveStatic = serveStatic;   // hoisted: visible to modules loaded later
 ctx.sendSms = sendSms;   // hoisted: visible to modules loaded later
 ctx.readRaw = readRaw;   // hoisted: visible to modules loaded later
@@ -29,10 +33,21 @@ function serveStatic(req, res, p){
 
 /* ================= routes ================= */
 Object.assign(routes, {
+  'GET /api/ready': async (req,res) => {
+    let writable = true;
+    try { fs.accessSync(path.dirname(ctx.DB_FILE), fs.constants.W_OK); } catch { writable = false; }
+    const ok = !!ctx.db && writable;
+    json(res, ok ? 200 : 503, { ok, db: !!ctx.db, dataDirWritable: writable });
+  },
+  'GET /api/metrics': async (req,res) => {
+    let dbBytes = 0; try { dbBytes = fs.statSync(ctx.DB_FILE).size; } catch {}
+    json(res,200, require('../lib/metrics').snapshot({ db: { bytes: dbBytes, collections: Object.keys(ctx.db).length },
+      integrations: { stripe: !!(ctx.stripeConfigured && ctx.stripeConfigured()), quickbooks: require('../lib/quickbooks').configured(), sms: require('../lib/twilio').configured() } }));
+  },
   'GET /api/health': async (req,res) => json(res,200,{ ok:true, app:'Lines & Logos Business OS', version:2, time:new Date().toISOString() }),
 
   /* ---- first-run setup: the first person to open a fresh deployment creates the owner account, then it's locked ---- */
-  'GET /api/setup/status': async (req,res) => json(res,200,{ setupRequired: !(ctx.db.users||[]).length, demoUsers: process.env.LL_DEMO_USERS === '1' }),
+  'GET /api/setup/status': async (req,res) => json(res,200,{ setupRequired: !(ctx.db.users||[]).length }),
   'POST /api/setup/admin': async (req,res) => {
     if ((ctx.db.users||[]).length) return json(res,409,{ error:'Setup already complete — sign in instead.' });
     const b = await body(req);
@@ -49,13 +64,10 @@ Object.assign(routes, {
   },
   'POST /api/login': async (req,res) => {
     const { email, password } = await body(req);
-    /* per-IP login throttle: 6 attempts / 5 minutes */
-    const ip = (req.socket && req.socket.remoteAddress) || 'unknown';
-    const now = Date.now();
-    let lb = loginBuckets.get(ip) || { n: 0, reset: now + 300000 };
-    if (now > lb.reset){ lb = { n: 0, reset: now + 300000 }; }
-    lb.n += 1; loginBuckets.set(ip, lb);
-    if (lb.n > 6) return json(res,429,{ error:'Too many login attempts — try again in a few minutes.' });
+    /* per-IP login throttle: 6 attempts / 5 minutes (bounded memory, see lib/ratelimit) */
+    const rl = loginLimiter.hit(clientIp(req));
+    if (!rl.allowed){ res.setHeader('Retry-After', String(rl.retryAfter)); return json(res,429,{ error:'Too many login attempts — try again in a few minutes.' }); }
+    if (typeof email !== 'string' || typeof password !== 'string' || email.length > 254 || password.length > 1024) return json(res,400,{ error:'Invalid credentials' });
     const u = ctx.db.users.find(x => x.email === email && verifyPassword(password, x.pass));
     if (!u) return json(res,401,{ error:'Invalid credentials' });
     if (!String(u.pass).startsWith('scrypt:')){ u.pass = scryptHash(password); save(); }  // opportunistic upgrade
@@ -186,12 +198,12 @@ routes['GET /api/reports'] = async (req,res) => {
 };
 
 /* ============ OUTBOUND SALES AGENT + SETTINGS ============ */
-routes['GET /api/settings'] = async (req,res) => json(res,200, ctx.db.settings);
+routes['GET /api/settings'] = async (req,res) => json(res,200, redact(ctx.db.settings));
 routes['PUT /api/settings'] = async (req,res) => {
   const b = await body(req);
   const deep = (t,src)=>{ for (const k of Object.keys(src)){ if (src[k] && typeof src[k]==='object' && !Array.isArray(src[k]) && t[k]) deep(t[k],src[k]); else t[k]=src[k]; } };
-  deep(ctx.db.settings, b); save(); logActivity('Dashboard settings updated');
-  json(res,200, ctx.db.settings);
+  deep(ctx.db.settings, stripWritable(b)); save(); logActivity('Dashboard settings updated');
+  json(res,200, redact(ctx.db.settings));
 };
 routes['GET /api/emails'] = async (req,res) => json(res,200, ctx.db.emails.slice(-100).reverse());
 routes['GET /api/messages'] = async (req,res) => json(res,200, ctx.db.messages.slice(-100).reverse());
@@ -285,8 +297,13 @@ routes['POST /api/admin/gallery/:id/reject'] = async (req,res, id) => {
 };
 
 /* ============ INQUIRIES / CS CHAT / REVIEWS / GALLERY / CALENDAR ============ */
+const EMAIL_RE = /^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$/;
+const bounded = (v, n) => (typeof v === 'string' ? v : '').trim().slice(0, n);
 routes['POST /api/inquiry'] = async (req,res) => {                     // public — contact form
-  const b = await body(req); if (!b.message) return json(res,400,{error:'Message required'});
+  const b = await body(req);
+  b.message = bounded(b.message, 5000); b.name = bounded(b.name, 120); b.email = bounded(b.email, 254);
+  if (!b.message) return json(res,400,{error:'Message required'});
+  if (b.email && !EMAIL_RE.test(b.email)) return json(res,400,{error:'Invalid email address'});
   const q = addInquiry('contact', b.name, b.email, b.message);
   notify(ctx.db.settings.quotes.approvalEmail, `New inquiry (${q.intent}) from ${q.name}`, q.message.slice(0,200), ['in-app','email']);
   json(res,201, q);
@@ -384,20 +401,23 @@ routes['POST /api/passkey/login'] = async (req,res) => {              // public 
   if (!pk) return json(res,401,{error:'Unknown passkey'});
   json(res,200,{ token: issueStaffToken(u), user:{ id:u.id, name:u.name, email:u.email, role:u.role }, passkey: pk.name });
 };
-routes['POST /api/forgot'] = async (req,res) => {                     // public — issues reset token (demo returns link)
+routes['POST /api/forgot'] = async (req,res) => {                     // public — emails a reset link (never returned in the response)
   const b = await body(req);
+  if (typeof b.email !== 'string' || b.email.length > 254) return json(res,400,{error:'Valid email required'});
   const u = ctx.db.users.find(u => u.email === b.email);
   if (!u) return json(res,200,{ ok:true, message:'If an account matches that email, reset instructions have been sent.' });  // neutral — no enumeration
   const token = crypto.randomBytes(24).toString('hex');
   ctx.db.passwordResets.push({ token, email: u.email, expires: Date.now() + 3600e3, used: false });
   const url = '/forgot.html?token=' + token;
   sendEmail(u.email, 'Reset your Lines & Logos password',
-    `Hi ${u.name},\n\nUse this link within 1 hour to set a new password:\n\nhttp://localhost:3001${url}\n\nIf you didn't request this, ignore this email.\n— Lines & Logos`);
+    `Hi ${u.name},\n\nUse this link within 1 hour to set a new password:\n\n${process.env.PUBLIC_URL||'http://localhost:3001'}${url}\n\nIf you didn't request this, ignore this email.\n— Lines & Logos`);
   logActivity(`Password reset issued for ${u.email}`);
-  save(); json(res,200,{ ok:true, message:'If an account matches that email, reset instructions have been sent.', resetUrl: url });  // demo surfaces the link; email is also in the outbox
+  save(); json(res,200,{ ok:true, message:'If an account matches that email, reset instructions have been sent.' });  // never return the link: it would allow account takeover by email
 };
 routes['POST /api/reset'] = async (req,res) => {                      // public — consumes token
   const b = await body(req);
+  if (typeof b.token !== 'string' || typeof b.password !== 'string' || b.password.length < 12 || b.password.length > 256)
+    return json(res,400,{error:'Password must be 12–256 characters'});
   const r = ctx.db.passwordResets.find(r => r.token === b.token && !r.used && r.expires > Date.now());
   if (!r) return json(res,400,{error:'Reset link invalid or expired'});
   const u = ctx.db.users.find(u => u.email === r.email);
@@ -409,7 +429,10 @@ routes['POST /api/reset'] = async (req,res) => {                      // public 
 /* public quote request — Pricing Agent builds the line-item quote instantly */
 routes['POST /api/quote-request'] = async (req,res) => {
   const b = await body(req);
+  for (const k of ['service','name','email','phone','facility','city','ref']) if (b[k] != null) b[k] = bounded(b[k], k==='email'?254:200);
   if (!b.service || !b.name) return json(res,400,{error:'Service and name required'});
+  if (b.email && !EMAIL_RE.test(b.email)) return json(res,400,{error:'Invalid email address'});
+  b.sqft = Math.min(Math.max(Number(b.sqft) || 0, 0), 5e6); b.miles = Math.min(Math.max(Number(b.miles) || 0, 0), 3000);
   const quote = buildQuote(b);
   const ref = 'Q' + crypto.randomBytes(4).toString('hex').toUpperCase();
   const qr = { id: uid('qr'), ref, name: b.name, email: b.email || '', phone: b.phone || '',
@@ -449,7 +472,15 @@ collRoutes(routes, 'employees', { prefix:'e' });
 /* ---- ATS helpers: resumes, consent comms, candidate booking, reminders ---- */
 const UPLOADS_DIR = path.join(ROOT, 'data', 'uploads');
 try { fs.mkdirSync(UPLOADS_DIR, { recursive: true }); } catch {}
-function sendSms(to, text){ ctx.db.notifications.push({ id: uid('ntf'), channel: 'sms', to, text, status: 'sent', at: new Date().toISOString() }); }
+function sendSms(to, text, sensitive){   // sensitive: one-time codes are sent but never stored
+  const n = { id: uid('ntf'), channel: 'sms', to, text: sensitive ? '[one-time code — not stored]' : text, status: 'not-configured', at: new Date().toISOString() };
+  ctx.db.notifications.push(n);
+  if (!twilio.configured()) return n;
+  n.status = 'queued';
+  twilio.sendSms(to, text, n.id).then(r => { n.status = r.status || 'sent'; n.providerId = r.sid; save(); })
+    .catch(e => { n.status = 'failed'; n.error = String(e.message).slice(0, 200); save(); });
+  return n;
+}
 function appHistory(a, status, note){ (a.history ||= []).push({ status, at: new Date().toISOString(), note: String(note||'').slice(0,300) }); }
 function sendCandidateComms(a, subject, text){
   if (a.consentEmail && a.email) sendEmail(a.email, subject, text);
@@ -536,7 +567,9 @@ routes['POST /api/apply'] = async (req,res) => {
     b = await body(req);
   }
   if (!b.firstName || !b.lastName) return json(res,400,{error:'First and last name are required.'});
-  if (!b.email) return json(res,400,{error:'Email is required.'});
+  if (typeof b.firstName !== 'string' || typeof b.lastName !== 'string') return json(res,400,{error:'Invalid name.'});
+  if (typeof b.email !== 'string' || !EMAIL_RE.test(b.email.trim())) return json(res,400,{error:'A valid email is required.'});
+  b.email = b.email.trim();
   const truthy = (v) => v === true || v === 'true' || v === 'on' || v === '1';
   const rec = (s) => s >= 80 ? 'strong' : s >= 60 ? 'maybe' : 'weak';
   const s = agents.scoreApplicant(b);

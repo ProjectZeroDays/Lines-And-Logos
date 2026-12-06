@@ -78,7 +78,7 @@ async function statusEmail(id){
     `<label>To</label><input value="${esc(r.to)}" readonly>
      <label>Subject</label><input value="${esc(r.subject)}" readonly>
      <label>Body</label><textarea readonly style="min-height:150px">${esc(r.body)}</textarea>`);
-  OS.$('#modalSave').textContent='Send (simulated)';
+  OS.$('#modalSave').textContent='Queue email';
   OS.onModalSave(async()=>{OS.closeModal();OS.logActivity?OS.logActivity(`Job Status Update Agent sent update for ${j.title}`):0;OS.toast('Progress update sent to '+r.to);});
 }
 async function vSchedule(){

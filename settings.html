@@ -95,7 +95,7 @@ const GROUPS=[
    ['techPhone','Tech contact phone','text'],['clientChannel','Client channel','select:both,email,sms']], toggles:[['inApp','In-app'],['email','Email'],['sms','SMS (set provider in Email/SMS)']]},
  {key:'inventory', accent:'#3fae5a', title:'Inventory Agent', desc:'Stock thresholds and auto-reorder behavior for materials.', fields:[
    ['lowStockDefault','Default reorder point','number'],['reorderCoverDays','Reorder covers (days)','number']], toggles:[['autoReorder','Auto-draft purchase orders'],['consumptionAlerts','Alert when jobs drain stock below reorder point']]},
- {key:'email', accent:'#ff7a1a', title:'Email / SMS Delivery', desc:'SMTP and SMS provider for live sending. Empty = simulated outbox only.', fields:[
+ {key:'email', accent:'#ff7a1a', title:'Email / SMS Delivery', desc:'SMTP and SMS provider for live sending. Email is recorded in the outbox only (no delivery yet); SMS needs Twilio env vars.', fields:[
    ['from','From address','text'],['smtpHost','SMTP host','text'],['smtpPort','SMTP port','number'],['smtpUser','SMTP user','text'],['smtpPass','SMTP password','password'],['smsProvider','SMS provider','text']]},
  {key:'sales', accent:'#4d7dff', title:'Sales Dashboard', desc:'Targets and thresholds feeding the dashboard KPIs.', fields:[
    ['revenueTarget','Revenue target ($)','number'],['hotThreshold','Hot lead threshold (score)','number']], toggles:[['autoScore','Auto-score new leads']]},
