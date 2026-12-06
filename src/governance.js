@@ -569,6 +569,7 @@ routes['POST /api/chat-public'] = async (req,res) => {
   const hits = (chatRate.get(session) || []).filter(t => nowT - t < 600e3);
   if (hits.length >= 20) return json(res,429,{ error:'Easy there — too many messages. Call us at info@linesandlogos.team and we\'ll help right away.' });
   hits.push(nowT); chatRate.set(session, hits);
+  if (chatRate.size > 5000) for (const [k, v] of chatRate) { if (!v.length || nowT - v[v.length-1] > 600e3) chatRate.delete(k); }
   let attachment = null;
   try { if (b.attachment) attachment = saveChatAttachment(b.attachment, session); }
   catch (e) { return json(res,400,{error:e.message}); }
