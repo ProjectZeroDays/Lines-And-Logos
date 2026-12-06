@@ -59,7 +59,7 @@
 <script>
 const { boot, raw, fmt, ago, esc, isLive, toast, $ } = OS;
 let STEP = 0, DATA = null;
-const STEPS = ['Readiness','Erase Demo','Launch Checklist','Timeline','Go Live'];
+const STEPS = ['Readiness','Data','Launch Checklist','Timeline','Go Live'];
 
 async function load(){ DATA = isLive() ? await raw('/api/golive') : await demoLoad(); render(); }
 
@@ -126,31 +126,14 @@ async function runSelfTest(n){
 }
 
 function stepErase(){
-  const st = DATA.status || {};
   $('#view').innerHTML = `
   <div class="gl-hero">
-    <h2>Erase demo content</h2>
-    <p style="color:var(--mut)">Demo records (fake schools, jobs, invoices, gallery photos, chats) get wiped so you start clean. Your login, company settings, and this wizard are kept.</p>
-    <div class="keep-grid">
-      <div><h4 style="color:#43d17c">✓ Kept</h4><ul><li>Your user accounts (login keeps working)</li><li>Company settings & branding</li><li>This Go Live checklist</li></ul></div>
-      <div><h4 style="color:#ff8a8a">✗ Removed</h4><ul><li>Demo leads, quotes, jobs, contracts</li><li>Demo invoices, expenses, payments</li><li>Demo gallery, reviews, inquiries, chats</li><li>All agent-generated demo history</li></ul></div>
-    </div>
-    ${st.erasedDemo ? `<p style="color:#43d17c;font-weight:700">✓ Demo content erased ${ago(st.erasedAt)}</p>` : `
-    <div class="erase-warn"><b>⚠ Irreversible.</b> Type <b>ERASE</b> below to confirm.</div>
-    <input class="confirm-input" id="eraseConfirm" placeholder="TYPE ERASE" autocomplete="off">
-    <button class="btn" id="eraseBtn" onclick="doErase()">Erase demo content</button>`}
-    <div style="margin-top:20px"><button class="btn btn-ghost" onclick="STEP=2;render()">${st.erasedDemo?'Continue to checklist →':'Skip — I\'ll erase later →'}</button></div>
+    <h2>No demo content</h2>
+    <p style="color:var(--mut)">This app ships with no sample records — everything you see was entered by your team, so there is nothing to erase.</p>
+    <div style="margin-top:20px"><button class="btn" onclick="STEP=2;render()">Continue to checklist →</button></div>
   </div>`;
 }
 
-async function doErase(){
-  const v = $('#eraseConfirm').value.trim().toUpperCase();
-  if (v !== 'ERASE') { toast('Type ERASE to confirm'); return; }
-  if (!confirm('Erase ALL demo content? This cannot be undone.')) return;
-  if (isLive()) { await raw('/api/golive/erase-demo', { method:'POST', body: JSON.stringify({ confirm: 'ERASE' }) }); }
-  else { (OS.demoGoLive = OS.demoGoLive || {}).erasedDemo = true; (OS.demoGoLive).erasedAt = new Date().toISOString(); OS.persistDemo(); }
-  toast('Demo content erased'); load();
-}
 
 function stepChecklist(){
   const phases = DATA.phases || [];

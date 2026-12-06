@@ -8,8 +8,7 @@ ctx.seed = seed;   // hoisted: visible to modules loaded later
 function seed() {
   return {
     /* Fresh deployments start with NO users — the first person to open the app
-       creates the owner account via POST /api/setup/admin (one-time, then locked).
-       Set LL_DEMO_USERS=1 to seed the demo owner/crew accounts instead. */
+       creates the owner account via POST /api/setup/admin (one-time, then locked). */
     users: [],
     accounts: [],
     contacts: [],
@@ -97,8 +96,8 @@ function seed() {
       tax: { enabled: true, basis: 'subtotal-plus-margin', qbManaged: false, disclaimer: 'Estimated combined state + local rate. Final tax is calculated by QuickBooks at invoicing.' },
       /* third-party integrations (keys via env / connect flow — never committed) */
       integrations: {
-        quickbooks: { connected: false, realmId: '', clientId: '', environment: 'sandbox', syncTax: true, lastSync: null },
-        stripe:     { connected: false, publishableKey: '', webhookSecret: '', lastSync: null, mode: 'simulated' },
+        quickbooks: { connected: false, realmId: '', environment: 'sandbox', syncTax: true, lastSync: null },
+        stripe:     { connected: false, publishableKey: '', lastSync: null },
       },
       /* CRM agent behavior */
       crm: { surveyDelayHours: 2, followUpDays: 14, renewalWindowDays: 60, autoSurvey: true, autoInvoiceOnComplete: true },

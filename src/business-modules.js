@@ -2,9 +2,10 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const twilio = require('../lib/twilio');
 
 module.exports = function (ctx) {
-const { DB_FILE, ROOT, auth, body, json, logActivity, notify, parseMultipart, routes, save, scryptHash, sendEmail, sendSms, uid, verifyPassword } = ctx;
+const { DB_FILE, ROOT, auth, body, json, logActivity, notify, parseMultipart, routes, save, hash, scryptHash, sendEmail, sendSms, uid, verifyPassword } = ctx;
 ctx.rememberFact = rememberFact;   // hoisted: visible to modules loaded later
 ctx.memorySearch = memorySearch;   // hoisted: visible to modules loaded later
 ctx.memoryCaptureFromActivity = memoryCaptureFromActivity;   // hoisted: visible to modules loaded later
@@ -251,8 +252,17 @@ routes['POST /api/auth/2fa'] = async (req,res) => {
   if (b.method === 'totp'){
     if (!a.totpSecret || !verifyTotp(a.totpSecret, b.code)) return json(res,401,{ error:'Invalid authenticator code' });
   } else if (b.method === 'sms'){
-    sendSms(a.phone, 'Lines & Logos login code: ' + (a._smsCode = String(Math.floor(100000 + Math.random() * 900000))));
-    if (String(b.code) !== String(a._smsCode)) return json(res,401,{ error:'Invalid SMS code (check the simulated SMS in admin notifications)' });
+    if (!twilio.configured()) return json(res,501,{ configured:false, error:'SMS verification is not configured' });
+    if (!b.code){   // step 1: send a single-use code (stored hashed, 5 min, 5 attempts)
+      if (a._smsSentAt && Date.now() - a._smsSentAt < 30e3) return json(res,429,{ error:'Please wait before requesting another code' });
+      const code = String(crypto.randomInt(100000, 1000000));
+      a._smsHash = hash(code); a._smsExp = Date.now() + 300e3; a._smsTries = 0; a._smsSentAt = Date.now();
+      sendSms(a.phone, 'Lines & Logos login code: ' + code, true); save();
+      return json(res,200,{ sent:true });
+    }
+    if (!a._smsHash || Date.now() > a._smsExp || (a._smsTries = (a._smsTries || 0) + 1) > 5) { delete a._smsHash; save(); return json(res,401,{ error:'Code expired — request a new one' }); }
+    if (hash(String(b.code)) !== a._smsHash) { save(); return json(res,401,{ error:'Invalid SMS code' }); }
+    delete a._smsHash; save();
   } else return json(res,400,{ error:'Unsupported 2FA method' });
   json(res,200,{ token: issueAccountSession(a), account: accountPublic(a) });
 };

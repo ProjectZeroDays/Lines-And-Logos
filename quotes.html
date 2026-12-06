@@ -277,7 +277,8 @@ async function submitQuote(){
   try{
     const r=await fetch(BASE+'/api/quote-request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     out=await r.json();
-  }catch{ out={ref:'DEMO-LOCAL'} }
+    if(!r.ok||!out.ref) throw new Error(out.error||'failed');
+  }catch(e){ setSt('We could not send your request. Please try again or call us.',true); return; }
   document.getElementById('lines').style.display='none';
   document.querySelector('.total').style.display='none';
   document.getElementById('meta').style.display='none';

@@ -434,7 +434,7 @@ async function saveKeys(pid){
   }catch(e){
     const ks=keyStore(); ks[pid]={...(ks[pid]||{}),...data,savedAt:new Date().toISOString()};
     localStorage.setItem('ll_ad_keys',JSON.stringify(ks));
-    OS.toast('Keys saved locally (demo mode)');
+    OS.toast('Sign in to save keys');
   }
   renderIntegrations();
   document.getElementById('pc-'+pid).classList.add('open');

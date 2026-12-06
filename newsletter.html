@@ -58,7 +58,7 @@ async function render(){
 async function renderOverview(){
   let v, a;
   if (isLive()) { [v, a] = await Promise.all([raw('/api/newsletter/stats').catch(()=>null), raw('/api/analytics/summary').catch(()=>null)]); }
-  else { v = { subscribers: 24, campaigns: 3, sent: 2, avgOpenRate: 41, pending: 1 }; a = demoAnalytics(); }
+  else { v = { subscribers: 0, campaigns: 0, sent: 0, avgOpenRate: 0, pending: 0 }; a = { totals: { pageviews: 0, uniques: 0 }, topPages: [], topReferrers: [], trend: [] }; }
   if (!v || !a) { $('#view').innerHTML = '<p class="empty">Connect the server for live stats.</p>'; return; }
   const maxP = Math.max(1, ...a.topPages.map(p=>p.count));
   const maxR = Math.max(1, ...a.topReferrers.map(r=>r.count));
@@ -88,11 +88,6 @@ async function renderOverview(){
     <div class="kpi"><b>${v.pending}</b><span>Awaiting approval</span></div>
   </div>`;
 }
-function demoAnalytics(){ const t=[]; for(let i=29;i>=0;i--){const d=new Date(Date.now()-i*864e5); const pv=8+Math.round(Math.abs(Math.sin(i*1.3))*28); t.push({date:d.toISOString().slice(0,10),pageviews:pv,uniques:Math.round(pv*.6)});}
-  return { days: 30, totals: { pageviews: t.reduce((s,x)=>s+x.pageviews,0), uniques: t.reduce((s,x)=>s+x.uniques,0) },
-    today: t[29], yesterday: t[28], topPages: [{key:'index.html',count:312},{key:'quotes.html',count:141},{key:'gallery.html',count:98},{key:'careers.html',count:44}],
-    topReferrers: [{key:'search',count:266},{key:'direct',count:201},{key:'facebook.com',count:63}], trend: t }; }
-
 async function renderSubs(){
   const subs = isLive() ? await raw('/api/newsletter/subscribers').catch(()=>[]) : [
     {email:'ad@germantownhs.edu',name:'Athletic Director',status:'active',opens:4,subscribedAt:new Date().toISOString()},
@@ -148,7 +143,7 @@ function newCampaign(){
     const newsItems = [...document.querySelectorAll('#chipRow .chip.sel')].map(c => ({ title: c.dataset.title, body: c.dataset.body }));
     if (vals.announcement) newsItems.unshift({ title: 'From our team', body: vals.announcement });
     if (isLive()) { await raw('/api/newsletter/draft', { method:'POST', body: JSON.stringify({ subject: vals.subject || undefined, newsItems }) }); toast('Draft created — awaiting approval'); }
-    else toast('Draft created (demo)');
+    else toast('Sign in to create drafts');
     closeModal(); TAB='campaigns'; render();
   });
 }

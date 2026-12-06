@@ -69,9 +69,13 @@ routes['POST /api/gallery/reject'] = async (req,res, id) => {
   g.status = 'rejected'; save(); json(res,200,g);
 };
 
+const metrics = require('../lib/metrics');
+const { createLimiter, clientIp } = require('../lib/ratelimit');
+const publicWriteLimiter = createLimiter({ windowMs: 60e3, max: Number(process.env.LL_PUBLIC_RATE_PER_MIN || 60) });
 const server = http.createServer(async (req,res) => {
   const t0 = Date.now();
-  res.on('finish', () => { if (!req.url.startsWith('/assets/') && !req.url.startsWith('/icons/')) log.info('request', { method: req.method, path: req.url.split('?')[0], status: res.statusCode, ms: Date.now() - t0 }); });
+  metrics.start();
+  res.on('finish', () => { metrics.end(req.method, res.statusCode, Date.now() - t0); if (!req.url.startsWith('/assets/') && !req.url.startsWith('/icons/')) log.info('request', { method: req.method, path: req.url.split('?')[0], status: res.statusCode, ms: Date.now() - t0 }); });
   try {
     /* Phase 3 — security headers on every response */
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -320,11 +324,16 @@ const server = http.createServer(async (req,res) => {
         key = k; tplArgs = args; break;
       }
     }
-    const PUBLIC_PATHS = ['/api/health','/api/login','/api/setup/status','/api/setup/admin','/api/apply','/api/quote-request','/api/passkey/login','/api/forgot','/api/reset','/api/cron/daily','/api/cron/weekly','/api/inquiry','/api/inquiries','/api/chat','/api/chat-public','/api/survey','/api/review','/api/reviews','/api/gallery','/api/affiliate-program','/api/affiliates/apply','/api/optout','/api/photo-requests','/api/newsletter/subscribe','/api/newsletter/unsubscribe','/api/newsletter/open','/api/candidate','/api/candidate/book','/api/careers/signals','/api/careers/schools','/api/careers/referral','/api/case-studies','/api/stripe/webhook','/api/maps/distance','/api/auth/register','/api/auth/login','/api/auth/2fa',
+    const PUBLIC_PATHS = ['/api/health','/api/ready','/api/integrations/quickbooks/callback','/api/sms/webhook','/api/login','/api/setup/status','/api/setup/admin','/api/apply','/api/quote-request','/api/passkey/login','/api/forgot','/api/reset','/api/cron/daily','/api/cron/weekly','/api/inquiry','/api/inquiries','/api/chat','/api/chat-public','/api/survey','/api/review','/api/reviews','/api/gallery','/api/affiliate-program','/api/affiliates/apply','/api/optout','/api/photo-requests','/api/newsletter/subscribe','/api/newsletter/unsubscribe','/api/newsletter/open','/api/candidate','/api/candidate/book','/api/careers/signals','/api/careers/schools','/api/careers/referral','/api/case-studies','/api/stripe/webhook','/api/maps/distance','/api/auth/register','/api/auth/login','/api/auth/2fa',
     '/api/auth/totp/setup','/api/auth/totp/enable','/api/auth/passkey/register','/api/auth/passkey/complete','/api/auth/passkey/challenge',
     '/api/account','/api/account/photo','/api/account/job-photo','/api/account/photos','/api/account/dispute','/api/account/modify-request','/api/account/export','/api/account/alerts','/api/account/notes','/api/video/meeting','/api/account/invoices','/api/account/invoice-download'];
     if (routes[key]) {
       if (!auth(req) && !PUBLIC_PATHS.includes(p)) return json(res,401,{error:'Unauthorized'});
+      /* throttle anonymous writes to public endpoints (webhooks/cron are authenticated by signature/secret) */
+      if (req.method !== 'GET' && !auth(req) && PUBLIC_PATHS.includes(p) && !/^\/api\/(stripe\/webhook|sms\/webhook|cron\/)/.test(p)) {
+        const rl = publicWriteLimiter.hit(clientIp(req));
+        if (!rl.allowed) { res.setHeader('Retry-After', String(rl.retryAfter)); return json(res,429,{ error:'Too many requests' }); }
+      }
       /* ---- centralized role gate (mirrors front-end nav) ---- */
       const u2 = auth(req);
       const role2 = u2 ? (u2.role || 'staff') : null;
@@ -332,9 +341,9 @@ const server = http.createServer(async (req,res) => {
       if (!isAdmin2) {
         const isStaff2 = STAFF.includes(role2);
         const write2 = req.method !== 'GET';
-        const execArea = /\/api\/(agents|admin|golive|security|selfheal|improve|exit|integrations|recommendations|disclosures|seo|brandassets|ads-keys|improvements)/;
+        const execArea = /\/api\/(agents|admin|metrics|golive|security|selfheal|improve|exit|integrations|recommendations|disclosures|seo|brandassets|ads-keys|improvements)/;
         const moneyArea = /\/api\/(invoices|expenses|revenue|payments|payouts|commissions|vendors|purchaseorders)/i;
-        if (execArea.test(p) && (!isStaff2 || write2)) return json(res,403,{error:'Owner/admin only'});
+        if (p !== '/api/integrations/quickbooks/callback' && execArea.test(p) && (!isStaff2 || write2)) return json(res,403,{error:'Owner/admin only'});
         if (moneyArea.test(p) && !isStaff2) return json(res,403,{error:'Insufficient access'});
         if (!isStaff2 && write2 && !PUBLIC_PATHS.includes(p) && !/\/api\/(jobs|time-entries|checklists|my|notifications|portal|trip-plans|chat|docs|files|passkeys|gallery|availability|checklist)/i.test(p))
           return json(res,403,{error:'Insufficient access'});

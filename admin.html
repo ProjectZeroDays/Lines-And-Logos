@@ -386,52 +386,54 @@ async function vIntegrations(){
   <div class="panel" style="--accent:var(--green)"><h3>QuickBooks — Sales Tax</h3>
     <p style="font-size:13.5px;color:var(--text-dim);line-height:1.7;margin-bottom:14px">When connected, QuickBooks is the source of truth for sales-tax rates on quotes and invoices; the built-in 16-state table is the fallback and every quote carries the estimate disclaimer.</p>
     <div class="table-wrap" style="margin-bottom:16px"><table>
-      <tr><td>Status</td><td><span class="tag ${qb.connected?'t-green':'t-grey'}">${qb.connected?'connected ('+esc(qb.environment)+')':'not connected — simulated'}</span></td></tr>
+      <tr><td>Status</td><td><span class="tag ${qb.connected?'t-green':'t-grey'}">${qb.connected?'connected ('+esc(qb.environment)+')':qb.configured?'not connected':'not configured'}</span></td></tr>
       <tr><td>Realm ID</td><td>${esc(qb.realmId||'—')}</td></tr>
       <tr><td>Tax sync</td><td>${qb.syncTax?'on':'off'}</td></tr>
       <tr><td>Last sync</td><td>${qb.lastSync?ago(qb.lastSync):'never'}</td></tr>
     </table></div>
     ${qb.connected
       ?`<button class="btn btn-sm" onclick="qbSync()">↻ Sync Tax Rates</button> <button class="btn btn-sm btn-danger" onclick="qbDisconnect()">Disconnect</button>`
-      :`<button class="btn btn-sm" onclick="qbConnect()">Connect QuickBooks (sandbox)</button>`}
-    <p style="font-size:12px;color:var(--text-dim);margin-top:14px;line-height:1.6">OAuth handshake is simulated in this build — drop real Intuit app keys in production to exchange tokens.</p>
+      :qb.configured?`<button class="btn btn-sm" onclick="qbConnect()">Connect QuickBooks (${esc(qb.environment)})</button>`:''}
+    <p style="font-size:12px;color:var(--text-dim);margin-top:14px;line-height:1.6">${qb.configured?'Authorizes via Intuit OAuth2; tokens are stored server-side only.':'Not configured — set <code>QBO_CLIENT_ID</code>, <code>QBO_CLIENT_SECRET</code> and <code>PUBLIC_URL</code> on the server (see README).'}</p>
   </div>
   <div class="panel" style="--accent:var(--volley)"><h3>Stripe — Account Monitoring &amp; Payouts</h3>
     <p style="font-size:13.5px;color:var(--text-dim);line-height:1.7;margin-bottom:14px">Powers the Financial Watchdog (odd-behavior alerts), the P&L account feed, and contractor payout transfers. Secret key is read from the <code style="color:var(--cyan)">STRIPE_SECRET_KEY</code> env var only — never stored.</p>
     <div class="table-wrap" style="margin-bottom:16px"><table>
-      <tr><td>Status</td><td><span class="tag ${st.connected?'t-green':'t-grey'}">${st.connected?'connected':'not connected — simulated feed'}</span></td></tr>
-      <tr><td>Secret key</td><td>${st.secretKeySet?'<span class="tag t-green">live — from env</span>':'<span class="tag t-yellow">not set — simulated</span>'}</td></tr>
+      <tr><td>Status</td><td><span class="tag ${st.connected?'t-green':'t-grey'}">${st.configured?(st.connected?'connected':'configured — not verified'):'not configured'}</span></td></tr>
+      <tr><td>Secret key</td><td>${st.configured?'<span class="tag t-green">set — from env</span>':'<span class="tag t-yellow">not set</span>'}</td></tr>
       <tr><td>Last sync</td><td>${st.lastSync?ago(st.lastSync):'never'}</td></tr>
     </table></div>
-    ${st.connected
+    ${!st.configured?'':st.connected
       ?`<button class="btn btn-sm btn-danger" onclick="stDisconnect()">Disconnect</button>`
-      :`<button class="btn btn-sm" onclick="stConnect()">Connect Stripe</button>`}
-    <p style="font-size:12px;color:var(--text-dim);margin-top:14px;line-height:1.6">Live account feed activates automatically when the secret key is present. See Finance → Watchdog for alerts and Finance → Payouts for transfers.</p>
+      :`<button class="btn btn-sm" onclick="stConnect()">Verify connection</button>`}
+    <p style="font-size:12px;color:var(--text-dim);margin-top:14px;line-height:1.6">Without the key, balance/charges/payouts show as not configured (nothing is simulated). See Finance → Watchdog for alerts and Finance → Payouts for transfers.</p>
+  </div>
+  <div class="panel" style="--accent:var(--cyan)"><h3>SMS — Twilio</h3>
+    <div class="table-wrap" style="margin-bottom:16px"><table>
+      <tr><td>Status</td><td><span class="tag ${ig.sms&&ig.sms.configured?'t-green':'t-grey'}">${ig.sms&&ig.sms.configured?'configured':'not configured'}</span></td></tr>
+    </table></div>
+    ${ig.sms&&ig.sms.configured?`<button class="btn btn-sm" onclick="smsTest()">Send test SMS</button>`:`<p style="font-size:12px;color:var(--text-dim);line-height:1.6">Set <code>TWILIO_ACCOUNT_SID</code>, <code>TWILIO_AUTH_TOKEN</code> and <code>TWILIO_FROM</code> on the server (see README). Until then SMS messages are recorded as “not-configured”, never as sent.</p>`}
   </div>
   </div>
-  <div class="panel flush" style="--accent:var(--cyan)"><h3 style="padding:24px 24px 0">Tax Rate Table — estimated combined state + local (used until QuickBooks syncs)</h3><div class="table-wrap"><table>
+  <div class="panel flush" style="--accent:var(--cyan)"><h3 style="padding:24px 24px 0">Built-in tax estimates — combined state + local (fallback when QuickBooks has no synced rates)</h3><div class="table-wrap"><table>
     <tr><th>State</th><th>Rate</th><th>State</th><th>Rate</th></tr>
     ${ig.taxRates.reduce((rows,t,i,arr)=>{if(i%2===0)rows.push([t,arr[i+1]]);return rows},[]).map(([a,b])=>`<tr><td>${esc(a.name)}</td><td><b>${a.rate}%</b></td>${b?`<td>${esc(b.name)}</td><td><b>${b.rate}%</b></td>`:'<td></td><td></td>'}</tr>`).join('')}
   </table></div></div>`;
 }
-async function qbConnect(){await OS.integrationAction('quickbooks','connect',{environment:'sandbox'});OS.toast('QuickBooks connected (sandbox)');render();}
-async function qbDisconnect(){await OS.integrationAction('quickbooks','disconnect');OS.toast('QuickBooks disconnected');render();}
-async function qbSync(){const r=await OS.integrationAction('quickbooks','sync-taxes');OS.toast(`Tax sync complete — ${r.synced} state rates verified`);render();}
-async function stConnect(){await OS.integrationAction('stripe','connect',{publishableKey:''});OS.toast('Stripe connected — set STRIPE_SECRET_KEY for the live feed');render();}
-async function stDisconnect(){await OS.integrationAction('stripe','disconnect');OS.toast('Stripe disconnected');render();}
+const tryAct=async(f,ok)=>{try{const r=await f();if(ok)OS.toast(ok(r));}catch(e){OS.toast(e.message,6000);}render();};
+async function qbConnect(){try{const r=await OS.integrationAction('quickbooks','connect',{});location.href=r.authorizeUrl;}catch(e){OS.toast(e.message,6000);}}
+async function qbDisconnect(){await tryAct(()=>OS.integrationAction('quickbooks','disconnect'),()=>'QuickBooks disconnected');}
+async function qbSync(){await tryAct(()=>OS.integrationAction('quickbooks','sync-taxes'),r=>`Tax sync complete — ${r.synced} rates read from QuickBooks`);}
+async function stConnect(){await tryAct(()=>OS.integrationAction('stripe','connect',{}),()=>'Stripe connection verified');}
+async function stDisconnect(){await tryAct(()=>OS.integrationAction('stripe','disconnect'),()=>'Stripe disconnected');}
+async function smsTest(){const to=prompt('Send a test SMS to (phone number):');if(!to)return;await tryAct(()=>OS.raw('/api/sms/test',{method:'POST',body:JSON.stringify({to})}),()=>'Test SMS sent');}
 
 
 /* ---------- FIELD MAP (live crew location, work hours only) ---------- */
 async function vField(){
   let rows;
   if(OS.isLive()){ try{ rows=await OS.raw('/api/locations'); }catch(e){ rows=null; } }
-  if(!rows){ // demo fallback
-    const emps=await OS.list('employees');
-    rows=emps.map((e,i)=>({employeeId:e.id,name:e.name,role:e.role,consent:i<2,clockedIn:i===0,
-      last:i===0?{lat:35.1296,lng:-89.9591,at:new Date().toISOString()}:null,
-      today:{pings:i===0?14:0,totalMin:i===0?70:0,onsiteMin:i===0?55:0},
-      assignedJob:'MSCS — Gym Refresh (3 gyms)'}));
-  }
+  if(!rows) rows=[];
   const jobs=(await OS.list('jobs')).filter(j=>j.siteLat&&j.siteLng);
   // equirectangular projection around data centroid
   const pts=[...rows.filter(r=>r.last).map(r=>r.last),...jobs.map(j=>({lat:j.siteLat,lng:j.siteLng}))];
@@ -473,16 +475,7 @@ async function vField(){
 async function vPayroll(){
   let data;
   if(OS.isLive()){ try{ data=await OS.raw('/api/payroll'); }catch(e){ data=null; } }
-  if(!data){ // demo fallback
-    const emps=await OS.list('employees');const tes=await OS.list('timeEntries');
-    const since=OS.addDays(-14);
-    const rows=emps.map(e=>{const mine=tes.filter(t=>t.employeeId===e.id&&t.date>=since);
-      const hours=mine.reduce((s,t)=>s+t.hours,0);const app=mine.filter(t=>t.approved).reduce((s,t)=>s+t.hours,0);
-      const reg=Math.min(hours,40),ot=Math.max(0,hours-40);
-      return{employeeId:e.id,employee:e.name,rate:22,hours,approvedHours:app,pendingHours:hours-app,regular:reg,overtime:ot,
-        amount:Math.round(reg*22+ot*33),ready:hours===0||app===hours,onsiteTodayMin:55,trackedTodayMin:70};});
-    data={summary:{periodStart:since,periodEnd:new Date().toISOString().slice(0,10),settings:{payoutDay:'Friday'},rows,totalReady:rows.filter(r=>r.ready).reduce((s,r)=>s+r.amount,0)},runs:[],payouts:[]};
-  }
+  if(!data){ const since=OS.addDays(-14); data={summary:{periodStart:since,periodEnd:new Date().toISOString().slice(0,10),settings:{},rows:[],totalReady:0},runs:[],payouts:[]}; }
   const S=data.summary,rows=S.rows||[];
   const pend=rows.filter(r=>r.pendingHours>0);
   OS.$('#view').innerHTML=`
@@ -513,13 +506,13 @@ async function vPayroll(){
 }
 async function payrollApprove(empId){
   if(OS.isLive()){ try{ await OS.raw('/api/payroll/approve-hours',{method:'POST',body:JSON.stringify({employeeId:empId})}); OS.toast('Hours approved'); render(); return; }catch(e){ OS.toast('Approve failed: '+e.message); return; } }
-  OS.toast('Demo mode — connect the server to approve hours');
+  OS.toast('Cannot reach the server');
 }
 async function payrollRun(){
   if(OS.isLive()){ try{ const r=await OS.raw('/api/payroll/run',{method:'POST',body:'{}'});
     if(r.error){OS.toast(r.error+(r.notReady?': '+r.notReady.join(', '):''))}else{OS.toast('Payroll run created — $'+(r.run&&r.run.total||0).toLocaleString());}
     render(); return; }catch(e){ OS.toast('Run failed: '+e.message); return; } }
-  OS.toast('Demo mode — connect the server to run payroll');
+  OS.toast('Cannot reach the server');
 }
 
 /* ---------- SETTINGS ---------- */async function vSettings(){
@@ -582,13 +575,6 @@ async function payrollRun(){
     <label style="display:block;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--text-dim);margin:0 0 7px">Invoice Terms (days)</label>
     <input class="search" style="width:100%;margin-bottom:20px" id="s-terms" type="number" value="${s.invoiceTermsDays}">
     <button class="btn" onclick="saveSettings()">Save Settings</button>
-  </div>
-  <div class="panel" style="--accent:var(--orange)"><h3>Demo Mode</h3>
-    <p style="font-size:12.5px;color:var(--text-dim);line-height:1.7;margin:0 0 14px">When enabled, the OS runs without a live server: seeded demo data, no login gate, changes persist to browser storage only. Intended for previews and walkthroughs — <b>turn this off before real business use.</b></p>
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
-      <div><b id="demoStateLbl" style="font-size:14px">${demoOn()?'ON — demo data, no login required':'OFF — normal sign-in required'}</b><br><small style="color:var(--text-dim);font-size:11.5px" id="demoStateSub">${demoOn()?'ll_demo flag is set in this browser':'ll_demo flag is not set'}</small></div>
-      <button class="btn ${demoOn()?'btn-ghost':''}" onclick="toggleDemo()" id="demoToggleBtn">${demoOn()?'Disable Demo Mode':'Enable Demo Mode'}</button>
-    </div>
   </div>
   <div class="panel" style="--accent:var(--lime)"><h3>Automations</h3>
     <div class="table-wrap"><table>
@@ -829,7 +815,7 @@ async function loadLocalStatus(){
       + (d.hint ? '<div style="margin-top:8px;color:#a06b00">'+d.hint+'</div>' : '')
       + '<div style="margin-top:10px;display:flex;gap:8px"><button class="btn sm" onclick="aiLocalStart()">Start</button><button class="btn sm ghost" onclick="aiLocalStop()">Stop</button></div>'
       + '<div style="margin-top:10px;font-size:11.5px;line-height:1.6">Hostinger guidance: <b>KVM1 (1 vCPU/4GB)</b> → Qwen2.5-3B-Instruct Q4_K_M or Phi-3.5-mini Q4_K_M (~2–2.5GB RAM, ~2–5 tok/s — fine for background agents). <b>KVM2 (2 vCPU/8GB)</b> → Qwen3-4B-Instruct-2507. Shared hosting cannot run local models — auto-routing falls back to OpenRouter free.</div>';
-  } catch(e){ box.innerHTML = 'Local model status unavailable (demo mode).'; }
+  } catch(e){ box.innerHTML = 'Local model status unavailable.'; }
 }
 async function aiLocalStart(){ await fetch('/api/ai/local/start',{method:'POST',headers:authed()}); setTimeout(loadLocalStatus, 4000); OS.toast('Local model starting…'); }
 async function aiLocalStop(){ await fetch('/api/ai/local/stop',{method:'POST',headers:authed()}); setTimeout(loadLocalStatus, 500); }
@@ -837,18 +823,8 @@ async function saveSettings(){
   await OS.saveSettings({companyName:OS.field('s-company'),adminEmail:OS.field('s-admin'),fromEmail:OS.field('s-from'),invoiceTermsDays:+OS.field('s-terms')||30});
   OS.toast('Settings saved');
 }
-function demoOn(){ return localStorage.getItem('ll_demo')==='1'; }
-function toggleDemo(){
-  const on=demoOn();
-  if(on){
-    if(!confirm('Disable demo mode? The normal sign-in gate returns on next load.')) return;
-    localStorage.removeItem('ll_demo');
-  } else {
-    localStorage.setItem('ll_demo','1');
-  }
-  location.reload();
-}
 async function runCron(){await OS.cron('daily');OS.toast('Daily cron ran — brief generated, reminders queued');}
+{const q=new URLSearchParams(location.search);if(q.get('qbo'))setTimeout(()=>OS.toast(q.get('qbo')==='connected'?'QuickBooks connected':'QuickBooks connection failed: '+(q.get('msg')||''),6000),800);}
 OS.boot('admin','Agents & Admin',async()=>{await Promise.all([OS.list('approvals'),OS.list('accounts'),OS.list('notifications'),OS.list('followUps')]);renderTabs();await render();});
 </script>
 <script src="assets/pwa.js" defer></script>

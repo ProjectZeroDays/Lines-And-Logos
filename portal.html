@@ -212,14 +212,12 @@ footer{padding:60px 0 36px;border-top:1px solid var(--line,rgba(255,255,255,.08)
 <script>
 const API_BASE=(location.protocol==='file:')?'http://localhost:3001':'';
 const qs=new URLSearchParams(location.search);
-const TOKEN=qs.get('token')||localStorage.getItem('ll_portal')||'demo-crew-token';
+const TOKEN=qs.get('token')||localStorage.getItem('ll_portal')||'';
+if(!TOKEN)location.replace('login.html');
 try{localStorage.setItem('ll_portal',TOKEN)}catch(e){}
 document.getElementById('pname').textContent=qs.get('name')||'Crew Member';
 
-const DEMO_DOCS=[
-  {name:'W-9',signed:false},{name:'1099 Acknowledgment',signed:false},{name:'Scope of Work',signed:false},
-  {name:'Safety Agreement',signed:false},{name:'Offer Letter',signed:false}];
-let docs=JSON.parse(JSON.stringify(DEMO_DOCS));
+let docs=[];
 let LIVE=false, assignments=null;
 let shift={clockedIn:false,clockedInAt:null,consent:false,trackingEnabled:false,intervalMin:5,retentionDays:90};
 let watchId=null,lastPing=0,clockTimer=null,signMode='doc';
@@ -237,7 +235,7 @@ async function init(){
       if(rs&&rs.ok){const sh=await rs.json();shift.clockedIn=!!sh.clockedIn;shift.consent=!!sh.consent;shift.trackingEnabled=!!sh.trackingEnabled;}
     }
   }catch(e){}
-  if(shift.clockedIn)startTick(new Date()); // demo/live approximation of elapsed
+  if(shift.clockedIn)startTick(new Date()); // approximate elapsed time
   render();renderShift();
   if(shift.clockedIn&&shift.consent)startTracking();
 }
@@ -245,8 +243,8 @@ async function init(){
 /* ---------- documents ---------- */
 function render(){
   const done=docs.filter(d=>d.signed).length;
-  document.getElementById('bar').style.width=(done/docs.length*100)+'%';
-  document.getElementById('proglbl').textContent=done===docs.length?'All documents signed — you are dispatchable.':`${done} of ${docs.length} documents signed`;
+  document.getElementById('bar').style.width=(docs.length?done/docs.length*100:0)+'%';
+  document.getElementById('proglbl').textContent=!docs.length?'No documents assigned yet.':done===docs.length?'All documents signed — you are dispatchable.':`${done} of ${docs.length} documents signed`;
   document.getElementById('docs').innerHTML=docs.map((d,i)=>`
     <div class="doc ${d.signed?'signed':''}">
       <div class="ico"><svg viewBox="0 0 24 24">${d.signed?'<path d="M20 6L9 17l-5-5"/>':'<path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6"/>'}</svg></div>
@@ -294,8 +292,7 @@ async function clock(action){
       else{shift.clockedIn=false;stopTick();stopTracking();toast('Clocked out — '+(d.hours||0)+'h logged')}
     }catch(e){toast('Network error — try again');return}
   }else{
-    if(action==='in'){shift.clockedIn=true;startTick(new Date());toast('Clocked in (demo)')}
-    else{shift.clockedIn=false;stopTick();stopTracking();toast('Clocked out (demo)')}
+    toast('Cannot reach the server — clock '+action+' not recorded');return;
   }
   renderShift();
   if(shift.clockedIn&&shift.consent)startTracking();

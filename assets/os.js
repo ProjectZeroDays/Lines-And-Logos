@@ -1,6 +1,5 @@
-/* Lines & Logos — Business OS shared runtime (data layer + layout + demo agents)
- * Live mode: talks to server.js API. Demo mode: full local dataset persisted to
- * localStorage, with client-side versions of the 9 agent heuristics.
+/* Lines & Logos — Business OS shared runtime (data layer + layout)
+ * Talks to the server.js API; there is no demo dataset.
  */
 window.OS = (() => {
 'use strict';
@@ -30,260 +29,30 @@ const withProgress = (o) => { const t = (o.steps||[]).length, dn = (o.steps||[])
 
 const TOKEN = localStorage.getItem('ll_token') || '';
 const USER = JSON.parse(localStorage.getItem('ll_user') || '{"name":"Trey Smith","role":"owner"}');
-/* Demo mode: explicit ?demo=1 / ll_demo=1, or a file:// preview. When the live
-   /api/me check fails later in boot() we also flip this on so the OS keeps
-   working as a browser demo instead of redirecting to login. */
-let DEMO_OK = new URLSearchParams(location.search).has('demo')
-  || localStorage.getItem('ll_demo') === '1'
-  || location.protocol === 'file:';
+/* No demo mode: without a live session the OS redirects to login. Any demo data a previous
+   build left in this browser is purged. */
+let DEMO_OK = false;
+try { localStorage.removeItem('ll_demo'); localStorage.removeItem('ll_demo_db'); } catch {}
 const BASE=(location.protocol==='file:')?'http://localhost:3001':'';
 const IS_CLIENT = new URLSearchParams(location.search).get('view') === 'client' || USER.role === 'client';
 
-/* ================= DEMO SEED (mirrors server seed) ================= */
+/* ================= EMPTY LOCAL SKELETON (no demo data) ================= */
 function demoSeed(){
-  return {
-    accounts:[
-      {id:'a1',name:'Memphis-Shelby County Schools',tier:'A',seats:213,city:'Memphis, TN',renewal:addDays(74),goal:'Full-facility contract — 12 gyms',notes:'District-wide vendor registration complete.'},
-      {id:'a2',name:'DeSoto County School District',tier:'A',seats:42,city:'Southaven, MS',renewal:addDays(41),goal:'Gym refresh x3 + court restripes',notes:'Board approval cycle ~3 weeks.'},
-      {id:'a3',name:'Bellevue Baptist Church',tier:'B',seats:0,city:'Cordova, TN',renewal:addDays(120),goal:'Donors wall + lobby wraps',notes:'Facilities committee meets monthly.'},
-      {id:'a4',name:'University of Memphis — Rec Center',tier:'B',seats:0,city:'Memphis, TN',renewal:addDays(200),goal:'Annual lot striping + court surfacing',notes:'Paid first invoice same week.'},
-    ],
-    contacts:[
-      {id:'c1',accountId:'a1',name:'Dr. Roderick Richmond',role:'Superintendent',email:'richmond@scsk12.org',phone:'901-555-0140',decisionMaker:true},
-      {id:'c2',accountId:'a1',name:'Felicia Grant',role:'Facilities Director',email:'grant@scsk12.org',phone:'901-555-0148',decisionMaker:false},
-      {id:'c3',accountId:'a2',name:'Angela Porter',role:'Athletic Director',email:'aporter@desotocountyschools.org',phone:'662-555-0182',decisionMaker:true},
-      {id:'c4',accountId:'a3',name:'Marcus Bell',role:'Facilities Manager',email:'mbell@bellevue.org',phone:'901-555-0127',decisionMaker:true},
-      {id:'c5',accountId:'a4',name:'Tasha Reed',role:'Rec Center Ops',email:'treed@memphis.edu',phone:'901-555-0190',decisionMaker:false},
-    ],
-    leads:[
-      {id:'l1',name:'Dr. Roderick Richmond',company:'Memphis-Shelby County Schools',score:92,tier:'hot',stage:'contacted',service:'Full Facility',source:'Referral',nextStep:'Send full-facility proposal'},
-      {id:'l2',name:'Angela Porter',company:'DeSoto County School District',score:87,tier:'hot',stage:'quoted',service:'Gym Refresh x3',source:'Outbound',nextStep:'Follow up on quote'},
-      {id:'l3',name:'Marcus Bell',company:'Bellevue Baptist Church',score:74,tier:'warm',stage:'contacted',service:'Donors Wall + Wraps',source:'Website',nextStep:'Schedule walkthrough'},
-      {id:'l4',name:'Dana Whitfield',company:'City of Little Rock Parks',score:68,tier:'warm',stage:'new',service:'Outdoor Courts (6)',source:'Website',nextStep:'Qualify budget'},
-      {id:'l5',name:'Coach Reggie Sanders',company:'Huntsville HS',score:55,tier:'cold',stage:'new',service:'Court Restripe',source:'Cold call',nextStep:'Send battle card'},
-    ],
-    quotes:[
-      {id:'q1',number:'Q-2026-001',accountId:'a2',title:'DeSoto — Court Restripe x2',amount:18900,status:'sent',sent:addDays(-8),validUntil:addDays(22)},
-      {id:'q2',number:'Q-2026-002',accountId:'a1',title:'MSCS — Full Facility Proposal',amount:148000,status:'draft',sent:null,validUntil:addDays(30)},
-      {id:'q3',number:'Q-2026-003',accountId:'a3',title:'Bellevue — Donors Wall Design',amount:24000,status:'sent',sent:addDays(-3),validUntil:addDays(27)},
-      {id:'q4',number:'Q-2026-004',accountId:'a4',title:'U of M — Lot Striping',amount:12750,status:'accepted',sent:addDays(-25),validUntil:addDays(-10)},
-    ],
-    jobs:[
-      {id:'j1',title:'MSCS — Gym Refresh (3 gyms)',accountId:'a1',status:'in-progress',crew:'Crew A',value:86500,due:addDays(9),progress:55,notes:'Gym 1 sanded; Gym 2 base coat.',siteLat:35.1295,siteLng:-89.9590},
-      {id:'j2',title:'DeSoto — Court Restripe x2',accountId:'a2',status:'quoted',crew:'Crew B',value:18900,due:addDays(21),progress:0,notes:'Awaiting PO from district.',siteLat:34.9626,siteLng:-89.9934},
-      {id:'j3',title:'Bellevue — Donors Wall Design',accountId:'a3',status:'lead',crew:null,value:24000,due:addDays(30),progress:0,notes:'Design mockup in review.',siteLat:35.1067,siteLng:-89.8731},
-      {id:'j4',title:'U of M — Parking Lot Striping',accountId:'a4',status:'complete',crew:'Crew A',value:12750,due:addDays(-12),progress:100,notes:'Completed ahead of schedule.',siteLat:35.1186,siteLng:-89.9375},
-    ],
-    timeEntries:[
-      {id:'t1',jobId:'j1',employeeId:'e1',date:addDays(-2),hours:8,note:'Gym 1 sanding complete'},
-      {id:'t2',jobId:'j1',employeeId:'e2',date:addDays(-2),hours:7.5,note:'Base coat prep'},
-      {id:'t3',jobId:'j1',employeeId:'e1',date:addDays(-1),hours:8,note:'Gym 2 base coat'},
-      {id:'t4',jobId:'j4',employeeId:'e3',date:addDays(-13),hours:6,note:'Lot layout + striping'},
-    ],
-    checklists:[
-      {id:'k1',name:'Gym Floor Refinishing — Safety',type:'safety',items:['Ventilation verified','Dust containment sealed','PPE on all crew','Exit paths clear','Finish batch logged']},
-      {id:'k2',name:'Court Restripe — Install',type:'install',items:['Surface cleaned & taped','Game lines measured to spec','Paint cured 24h','Photos captured','Client walkthrough signed']},
-    ],
-    checklistRuns:[{id:'kr1',checklistId:'k1',jobId:'j1',employeeId:'e1',date:addDays(-2),completed:[true,true,true,true,false]}],
-    invoices:[
-      {id:'i1',number:'L&L-2026-001',accountId:'a4',amount:12750,status:'paid',issued:addDays(-20),dueDate:addDays(-6),paidDate:addDays(-8),reminders:0},
-      {id:'i2',number:'L&L-2026-002',accountId:'a2',amount:9450,status:'sent',issued:addDays(-6),dueDate:addDays(24),reminders:0},
-      {id:'i3',number:'L&L-2026-003',accountId:'a1',amount:43250,status:'sent',issued:addDays(-2),dueDate:addDays(28),reminders:0},
-      {id:'i4',number:'L&L-2026-004',accountId:'a3',amount:6000,status:'overdue',issued:addDays(-19),dueDate:addDays(-5),reminders:1},
-    ],
-    expenses:[
-      {id:'x1',date:addDays(-15),category:'Materials',vendor:'Sherwin-Williams Pro',amount:3240,note:'Gym finish + sealer'},
-      {id:'x2',date:addDays(-11),category:'Equipment',vendor:'Sunbelt Rentals',amount:1180,note:'Sander rental (2 wks)'},
-      {id:'x3',date:addDays(-7),category:'Fuel & Travel',vendor:null,amount:410,note:'Crew travel — Southaven'},
-      {id:'x4',date:addDays(-4),category:'Insurance',vendor:'Next Insurance',amount:890,note:'GL policy monthly'},
-      {id:'x5',date:addDays(-2),category:'Materials',vendor:'Beacon Athletics',amount:2260,note:'Court paint + tape'},
-      {id:'x6',date:addDays(-1),category:'Materials',vendor:'Unknown Vendor — card ending 4471',amount:14800,note:'Bulk coating order, no PO attached'},
-    ],
-    payments:[
-      {id:'pay1',date:addDays(-8),invoiceId:'i1',amount:12750,method:'ACH',note:'L&L-2026-001 paid in full'},
-      {id:'pay2',date:addDays(-30),invoiceId:'i2',amount:2000,method:'card',note:'Deposit on L&L-2026-002'},
-    ],
-    revenue:[
-      {id:'r1',date:addDays(-8),source:'U of M — Lot Striping',amount:12750,note:'Invoice L&L-2026-001 paid'},
-      {id:'r2',date:addDays(-31),source:'DeSoto — Deposit',amount:9450,note:'Restripe deposit'},
-    ],
-    employees:[
-      {id:'e1',name:'James Carter',role:'Floor Installer',type:'1099',w9Signed:true,rating:4.9,skills:['hardwood','sanding','finish','gym'],availability:'full-time'},
-      {id:'e2',name:'Miguel Torres',role:'Vinyl / Wrap Tech',type:'1099',w9Signed:true,rating:4.7,skills:['vinyl','wraps','donors wall','signage'],availability:'full-time'},
-      {id:'e3',name:'Andre Boone',role:'Striping Lead',type:'1099',w9Signed:false,rating:4.5,skills:['striping','court','paint','parking lot'],availability:'part-time'},
-    ],
-    applicants:[
-      {id:'ap1',firstName:'Darius',lastName:'Hall',email:'dhall@example.com',phone:'901-555-0163',position:'Floor Installer',experience:'5',skills:'hardwood, sanding, finish',availability:'full-time',hasTransport:true,hasInsurance:true,coverLetter:'5 yrs gym floor refinishing across Shelby County.',references:'Sam Ortiz, 901-234-5678',aiScore:95,recommendation:'strong',status:'new',applied:addDays(-2)},
-      {id:'ap2',firstName:'Kayla',lastName:'Wright',email:'kwright@example.com',phone:'901-555-0177',position:'Vinyl / Wrap Tech',experience:'2',skills:'vinyl, signage',availability:'part-time',hasTransport:true,hasInsurance:false,coverLetter:'2 yrs sign shop vinyl work.',references:'Lee Amos, 901-555-0111',aiScore:70,recommendation:'maybe',status:'new',applied:addDays(-1)},
-    ],
-    candidates:[
-      {id:'cd1',name:'Darius Hall',position:'Floor Installer',stage:'screen',score:95,source:'Website apply'},
-      {id:'cd2',name:'Kayla Wright',position:'Vinyl / Wrap Tech',stage:'applied',score:70,source:'Website apply'},
-      {id:'cd3',name:'Terrence Cole',position:'Striping Tech',stage:'interview',score:82,source:'Referral'},
-    ],
-    vendors:[
-      {id:'v1',name:'Sherwin-Williams Pro',category:'Coatings',rating:4.8,preferred:true,lastOrder:addDays(-15)},
-      {id:'v2',name:'Beacon Athletics',category:'Court materials',rating:4.6,preferred:true,lastOrder:addDays(-2)},
-      {id:'v3',name:'Sunbelt Rentals',category:'Equipment',rating:4.2,preferred:false,lastOrder:addDays(-11)},
-      {id:'v4',name:'FastSigns Memphis',category:'Signage overflow',rating:4.0,preferred:false,lastOrder:addDays(-60)},
-    ],
-    purchaseOrders:[
-      {id:'po1',number:'PO-2026-011',vendorId:'v2',amount:2260,status:'received',date:addDays(-2),item:'Court paint + tape'},
-      {id:'po2',number:'PO-2026-012',vendorId:'v1',amount:3450,status:'sent',date:addDays(-1),item:'Gym finish (Gym 3)'},
-    ],
-    content:[
-      {id:'ct1',title:'Gym Floor Refinishing: 5 Signs It Is Time',type:'blog',status:'published',channel:'website',date:addDays(-14),body:'A refinished gym floor is the centerpiece of a school athletic brand. Watch for finish wear, slippery spots, faded game lines, water damage, and board cupping. Lines & Logos restores floors to competition spec — lasting impressions for years to come.'},
-      {id:'ct2',title:'MSCS Gym Refresh — Before/After',type:'case-study',status:'draft',channel:'website',date:addDays(3),body:'Three Memphis gyms refreshed in nine days: sanding, base coat, game lines, and a final walkthrough with facilities staff.'},
-      {id:'ct3',title:'Donors Walls That Actually Raise Money',type:'blog',status:'scheduled',channel:'website',date:addDays(6),body:'Recognition walls turn donors into repeat donors. Materials, layouts, and naming-tier strategies that work for churches and schools.'},
-    ],
-    campaigns:[
-      {id:'cp1',name:'MSCS Full-Facility Push',channel:'email',status:'active',start:addDays(-10),budget:1200,results:'Proposal drafted; 2 meetings booked'},
-      {id:'cp2',name:'Summer Install Window',channel:'social',status:'planned',start:addDays(20),budget:800,results:'—'},
-      {id:'cp3',name:'Church Facilities Outreach',channel:'email',status:'active',start:addDays(-5),budget:400,results:'11 replies / 60 sent'},
-    ],
-    tickets:[
-      {id:'tk1',accountId:'a3',subject:'Donors wall color proof question',status:'open',priority:'high',created:addDays(-1)},
-      {id:'tk2',accountId:'a1',subject:'Gym 2 humidity during cure',status:'in-progress',priority:'high',created:addDays(-2)},
-      {id:'tk3',accountId:'a4',subject:'Stripe reflectivity spec',status:'resolved',priority:'normal',created:addDays(-20)},
-    ],
-    feedback:[
-      {id:'f1',accountId:'a4',rating:5,comment:'Lot looks fantastic — ahead of schedule.',date:addDays(-10)},
-      {id:'f2',accountId:'a1',rating:4,comment:'Great progress; want daily photo updates.',date:addDays(-3)},
-    ],
-    wiki:[
-      {id:'w1',title:'Gym Floor Refinishing SOP',category:'Operations',body:'1. Walkthrough & moisture test. 2. Seal & contain dust. 3. Drum-sand to bare wood (36→60→100 grit). 4. Tack & vacuum. 5. Base coat, abrade, finish coats. 6. Game lines to NFHS spec. 7. Cure 72h before play. 8. Client walkthrough & sign-off.'},
-      {id:'w2',title:'Court Restripe SOP',category:'Operations',body:'1. Clean & degrease surface. 2. Chalk-line layout to governing-body spec. 3. Tape lines. 4. Two coats acrylic striping paint. 5. Pull tape wet. 6. Cure 24h. 7. Photo documentation.'},
-      {id:'w3',title:'Invoice & Dunning Policy',category:'Finance',body:'Net-30 standard. Friendly reminder at 1–7 days overdue, firm at 8–14, final at 15+. Escalate to phone call at day 10. Offer payment plans only with owner approval.'},
-      {id:'w4',title:'1099 Contractor Onboarding SOP',category:'HR',body:'Apply → AI screen → owner approve → portal link issued → W-9, 1099 acknowledgment, scope of work, safety agreement, offer letter signed → dispatchable.'},
-    ],
-    policies:[
-      {id:'p1',name:'Safety & PPE Policy',version:'1.2',updated:addDays(-30),owner:'Trey Smith'},
-      {id:'p2',name:'Data & Privacy Policy',version:'1.0',updated:addDays(-60),owner:'Trey Smith'},
-      {id:'p3',name:'Subcontractor Agreement Policy',version:'2.0',updated:addDays(-15),owner:'Trey Smith'},
-    ],
-    approvals:[
-      {id:'apv1',type:'purchase',title:'PO-2026-012 — Sherwin-Williams gym finish',amount:3450,requestedBy:'James Carter',status:'pending',created:addDays(-1)},
-      {id:'apv2',type:'discount',title:'Bellevue — 10% nonprofit discount on donors wall',amount:2400,requestedBy:'Trey Smith',status:'pending',created:addDays(-2)},
-    ],
-    notifications:[
-      {id:'n1',channel:'email',to:'mbell@bellevue.org',subject:'Friendly reminder: Invoice L&L-2026-004',status:'sent',sentAt:new Date(Date.now()-7200e3).toISOString(),preview:'Hi Marcus — a friendly note that invoice L&L-2026-004 ($6,000) is past due…'},
-    ],
-    affiliates:[
-      {id:'af1',name:'Coach Mike Ramsey',email:'mramsey@example.com',phone:'901-555-0188',code:'RAMSEY10',token:'demo-affiliate-token',type:'promoter',pct:10,status:'active',audience:'High-school & club coaches across West TN',joined:addDays(-96),payoutMethod:'Venmo @mike-ramsey'},
-    ],
-    commissions:[
-      {id:'cm1',affiliateId:'af1',affiliate:'Coach Mike Ramsey',jobId:'j4',job:'Bellevue Baptist — Lobby Wraps',amount:1275,pct:10,status:'paid',created:addDays(-38),paidOn:addDays(-30)},
-      {id:'cm2',affiliateId:'af1',affiliate:'Coach Mike Ramsey',jobId:'j1',job:'UofM Rec Center — Court Resurface',amount:8650,pct:10,status:'pending',created:addDays(-6)},
-    ],
-    interviews:[
-      {id:'iv1',applicant:'Terrence Cole',applicantId:'ap3',position:'Floor Installer',when:addDays(2)+'T10:00:00',link:'https://meet.linesandlogos.com/iv-terrence-cole',status:'scheduled',packetId:'hp-demo'},
-    ],
-    hirePackages:[],
-    filings:[
-      {id:'fl1',name:'TN Annual Report — LLC',state:'TN',agency:'TN Secretary of State — Business Services',dueDate:'2027-04-01',fee:300,status:'upcoming',filedDate:null,notes:'Due by the 1st day of the 4th month after fiscal-year end (Apr 1 for calendar-year LLCs). $50/member, $300 minimum.'},
-      {id:'fl2',name:'MS Annual Report — Foreign LLC',state:'MS',agency:'MS Secretary of State',dueDate:'2027-04-15',fee:0,status:'upcoming',filedDate:null,notes:'Foreign qualification active. Annual report window Jan 1 – Apr 15; no fee for LLCs.'},
-      {id:'fl3',name:'Registered Agent Review',state:'TN',agency:'TN Secretary of State — registered agent on file',dueDate:addDays(58),fee:0,status:'upcoming',filedDate:null,notes:'Self-appointed agent — confirm the address on file is current; update via SoS change-of-agent form if moved.'},
-      {id:'fl4',name:'AR Foreign Qualification',state:'AR',agency:'AR Secretary of State — Business & Commercial Services',dueDate:addDays(21),fee:300,status:'recommended',filedDate:null,notes:'Jobs booked inside Arkansas — file the Application for Certificate of Authority before work commences. Unregistered foreign LLCs cannot maintain a suit in AR courts.'},
-      {id:'fl5',name:'Shelby County Business Tax License',state:'TN',agency:'Shelby County Clerk',dueDate:'2027-01-31',fee:15,status:'filed',filedDate:addDays(-320),notes:'Minimal business license — renews annually with the TN business tax return.'},
-    ],
-    tripPlans:[
-      {id:'tp-demo1',title:'Nashville Christian Academy — Full Court',contractId:'ct-demo1',contract:'NCA Court Install',origin:'2847 New Broadway St, Memphis, TN 38109',destination:'Nashville Christian Academy, Nashville, TN',miles:212,roundMiles:466,driveHours:4,totalDays:4,nights:3,rooms:2,crew:3,status:'pending-approval',total:3860,createdAt:addDays(-1),lineItems:[
-        {k:'fuel-mileage',label:'Fuel (466 mi ÷ 14 mpg × $3.60)',amount:520},{k:'lodging',label:'Hotels — 3 nights × 2 rooms × $120+14%',amount:820},{k:'perdiem',label:'Per-diem meals (3 crew × 4 days × $45)',amount:540},{k:'tolls',label:'Tolls & parking',amount:84},{k:'equipment',label:'Machinery transport + fuel',amount:630},{k:'materials',label:'Materials staging',amount:720},{k:'labor',label:'Crew labor (3 × 4 × $350)',amount:4200}],maps:{directions:'https://www.google.com/maps/dir/?api=1&origin=Memphis,+TN&destination=Nashville+Christian+Academy',staticMap:'https://staticmap.openstreetmap.de/staticmap.php?center=36.1627,-86.7816&zoom=12&size=600x300&markers=36.1627,-86.7816,red-pushpin'},events:[]},
-      {id:'tp-demo2',title:'Oxford High School — Gym Resurface',contractId:'ct-demo2',contract:'Oxford HS Resurface',destination:'Oxford High School, Oxford, MS',miles:75,roundMiles:165,totalDays:3,nights:2,rooms:1,crew:2,status:'approved',total:2210,createdAt:addDays(-4),approvedBy:'admin@linesandlogos.com',approvedAt:addDays(-3),emailedTo:['ad@oxfordhs.org','tech1@linesandlogos.com'],maps:{directions:'https://www.google.com/maps/dir/?api=1&origin=Memphis,+TN&destination=Oxford+High+School,+MS'},lineItems:[],events:[{id:'te1',kind:'sick',source:'tech2@linesandlogos.com',at:addDays(-2),summary:'Re: Oxford HS crew',action:'notified-admin-with-replacements',replacementSuggestions:[{email:'tech3@linesandlogos.com',name:'Ray Dukes'}]}]},
-    ],
-    travelEvents:[
-      {id:'te-demo1',planId:'tp-demo2',kind:'sick',source:'tech2@linesandlogos.com',at:addDays(-2),summary:'Re: Oxford HS crew',action:'notified-admin-with-replacements'},
-      {id:'te-demo2',planId:'tp-demo2',kind:'reschedule',source:'ad@oxfordhs.org',at:addDays(-1),summary:'Move start to next Monday',action:'approval-queued-for-delta',requestedDate:'next Monday',deltaCost:310},
-    ],
-    demoGoLive:{ status:'setup', launchDate:null, erasedDemo:false },
-    licenses:[
-      {id:'lic-demo1',name:'General Liability Insurance',type:'insurance',provider:'NEXT Insurance',policyNumber:'GL-2026-4401',cost:720,expiresAt:addDays(200).slice(0,10),renewsEveryMonths:12,status:'active',createdAt:addDays(-160),reminded:{}},
-      {id:'lic-demo2',name:'Workers\' Compensation',type:'insurance',provider:'The Hartford',policyNumber:'WC-88-2210',cost:3400,expiresAt:addDays(22).slice(0,10),renewsEveryMonths:12,status:'active',createdAt:addDays(-343),reminded:{}},
-      {id:'lic-demo3',name:'TN Business License (Shelby County)',type:'license',provider:'Shelby County Clerk',policyNumber:'BL-2018-99281',cost:25,expiresAt:addDays(-6).slice(0,10),renewsEveryMonths:12,status:'active',createdAt:addDays(-371),reminded:{}},
-    ],
-    demoGaps:['TN Sales Tax Permit','Commercial Auto'],
-    demoRequirements:[
-      {key:'ein',type:'license',name:'EIN (Federal Tax ID)',authority:'IRS — irs.gov',needed:true,cost:'Free (apply online in ~10 min)',applyUrl:'https://www.irs.gov/businesses/small-businesses-self-employed/apply-for-an-employer-identification-number-ein-online',note:'Required before opening a business bank account or hiring.',cheapest:{best:'IRS — irs.gov',options:[]}},
-      {key:'llc',type:'license',name:'LLC Formation (TN)',authority:'TN Secretary of State',needed:true,cost:'~$300 state filing fee; ~$50/member/yr annual report (est)',applyUrl:'https://tnbear.tn.gov/',note:'Separates personal assets from business liability.',cheapest:{best:'TN Secretary of State (file direct — skip formation services)',options:[]}},
-      {key:'business-license',type:'license',name:'Local Business License',authority:'Shelby County / Memphis clerk',needed:true,cost:'~$15–30/yr (est)',applyUrl:'https://www.shelbycountytn.gov/',note:'Required in each city/county you operate in.',cheapest:{best:'Shelby County Clerk (direct)',options:[]}},
-      {key:'sales-tax',type:'license',name:'TN Sales Tax Permit',authority:'TN Dept. of Revenue',needed:true,cost:'Free',applyUrl:'https://www.tn.gov/revenue/businesses/new-business.html',note:'Register before collecting sales tax.',cheapest:{best:'TN Dept. of Revenue (direct)',options:[]}},
-      {key:'contractor-license',type:'license',name:'TN Contractor License',authority:'TN Board for Licensing Contractors',needed:'conditional',cost:'~$250–500 exam + fees (est)',applyUrl:'https://www.tn.gov/commerce/regulatory-boards/contractor-licensing.html',note:'ONLY for projects ≥ $25,000.',cheapest:{best:'TN Board for Licensing Contractors (direct)',options:[]}},
-      {key:'gl',type:'insurance',name:'General Liability',authority:'private insurers',needed:true,cost:'~$400–900/yr for $1M (est)',options:['NEXT Insurance','Thimble (from ~$17/mo)','biBERK','Hiscox'],note:'Schools require a COI before you work on site.',cheapest:{best:'Thimble — lowest entry price',options:['NEXT Insurance','Thimble','biBERK','Hiscox']}},
-      {key:'workers-comp',type:'insurance',name:'Workers\' Compensation',authority:'private insurers (TN has no state fund)',needed:'conditional',cost:'~2–5% of payroll for painting trades (est)',options:['The Hartford','NEXT Insurance','Progressive Commercial','CoverWallet'],note:'Required at 5+ employees in TN. Collect COIs from subs.',cheapest:{best:'CoverWallet — compares carriers',options:['The Hartford','NEXT Insurance','Progressive Commercial','CoverWallet']}},
-      {key:'commercial-auto',type:'insurance',name:'Commercial Auto',authority:'private insurers',needed:'conditional',cost:'~$1,200–2,500/yr per vehicle (est)',options:['Progressive Commercial','GEICO Commercial','The Hartford'],note:'Required once vehicles are business-titled.',cheapest:{best:'GEICO Commercial — usually lowest for clean records',options:['Progressive Commercial','GEICO Commercial','The Hartford']}},
-      {key:'umbrella',type:'insurance',name:'Umbrella Liability',authority:'private insurers',needed:false,cost:'~$300–600/yr per $1M (est)',options:['biBERK','The Hartford'],note:'School districts often require it.',cheapest:{best:'biBERK — low-cost umbrella',options:['biBERK','The Hartford']}},
-    ],
-    launchTasks:[
-      {id:'lt1',phase:'foundation',phaseName:'Foundation & Legal',text:'Confirm business entity & EIN are registered',done:true,due:null,order:0},
-      {id:'lt2',phase:'foundation',phaseName:'Foundation & Legal',text:'Bind general liability + workers\' comp insurance',done:true,due:null,order:1},
-      {id:'lt3',phase:'foundation',phaseName:'Foundation & Legal',text:'Open business bank account',done:false,due:null,order:2},
-      {id:'lt4',phase:'foundation',phaseName:'Foundation & Legal',text:'Verify payment processing with a test transaction',done:false,due:null,order:3},
-      {id:'lt5',phase:'foundation',phaseName:'Foundation & Legal',text:'Set up accounting (chart of accounts, invoicing)',done:false,due:null,order:4},
-      {id:'lt6',phase:'brand',phaseName:'Brand & Web Presence',text:'Connect your domain & confirm SSL is live',done:true,due:null,order:5},
-      {id:'lt7',phase:'brand',phaseName:'Brand & Web Presence',text:'Claim & verify Google Business Profile',done:false,due:null,order:6},
-      {id:'lt8',phase:'brand',phaseName:'Brand & Web Presence',text:'Replace demo gallery photos with real project photos',done:false,due:null,order:7},
-      {id:'lt9',phase:'ops',phaseName:'Operations',text:'Finalize pricing sheets & quote templates',done:false,due:null,order:8},
-      {id:'lt10',phase:'launch',phaseName:'Launch Day',text:'Press GO — set the app live',done:false,due:null,order:9},
-    ],
-    settings:{
-      companyName:'Lines & Logos',adminEmail:'admin@linesandlogos.com',fromEmail:'noreply@linesandlogos.com',
-      invoiceTermsDays:30,reminderCadence:'friendly ≤7d · firm 8–14d · final 15d+',dailyCron:'07:00 America/Chicago',weeklyCron:'Mon 08:00 America/Chicago',
-      pricing:{crewDayRate:350,mileageRate:0.90,hotelNightly:120,perDiemPerPersonDay:45,truckCapacity:3},
-      quotes:{marginPct:35,validityDays:30,approvalEmail:'admin@linesandlogos.com'},
-      notifications:{inApp:true,email:true,sms:false},
-      tax:{enabled:true,disclaimer:'Estimated combined state + local rate. Final tax is calculated by QuickBooks at invoicing.'},
-      affiliate:{enabled:true,defaultPct:10,recommendedPct:10,minPayout:50,cookieDays:90,autoApprove:true,payoutDays:'1st & 15th of the month',tiers:{promoter:10,creator:12,partner:15},basis:'completed job value (first job per referred account)'},
-      integrations:{quickbooks:{connected:false,realmId:'',environment:'sandbox',syncTax:true,lastSync:null},stripe:{connected:false,publishableKey:'',lastSync:null,mode:'simulated'}},
-      entity:{legalName:'Lines & Logos LLC',entityType:'LLC',formationState:'TN',formationDate:'2025-03-12',einLast4:'4821',registeredAgent:{name:'Trey Smith (self-appointed)',feePerYear:0},operatingStates:['TN','MS','AR','MO','AL','KY','LA','OK'],foreignQualified:['MS']},
-      crm:{followUpDays:14,renewalWindowDays:60,autoSurvey:true,autoInvoiceOnComplete:true},
-      payroll:{defaultHourlyRate:22,payoutDay:'Friday'},
-      aiProviders:[],agentRouting:{},aiUsage:{date:'',byProvider:{}},
-      setup:{aiConfigured:false,aiPromptedAt:null,opencodeKey:''}
-    },
-    surveys:[{id:'sv1',token:'demo-survey-token',accountId:'a4',jobId:'j4',sentAt:new Date(Date.now()-9*864e5).toISOString(),status:'responded',rating:5,comment:'Striping is crisp and the crew was in and out in a day.',respondedAt:new Date(Date.now()-8*864e5).toISOString()}],
-    followUps:[{id:'fu1',accountId:'a3',type:'survey',status:'open',note:'No survey response from Bellevue — nudge Marcus Bell',due:addDays(2),createdAt:new Date().toISOString()}],
-    payouts:[],
-    financialAlerts:[],
-    crmVisitors:[],
-    competitors:[
-      {id:'co1',name:'Hussey / GameDay Surfaces',focus:'National gym floor franchise',pricingNote:'Premium pricing, 10–15% above regional',lastMove:'Running fall refinishing promo in TN districts',moveDate:addDays(-6),threat:'high'},
-      {id:'co2',name:'Mid-South Court Co.',focus:'Regional court striping',pricingNote:'Budget pricing, limited design services',lastMove:'Hired 2 striping techs (job posts)',moveDate:addDays(-12),threat:'medium'},
-      {id:'co3',name:'Signarama Memphis',focus:'Signage & wraps only',pricingNote:'Comparable on wraps; no athletic surfaces',lastMove:'Launched school-spirit wrap package',moveDate:addDays(-20),threat:'medium'},
-    ],
-    employeeOnboardings:[
-      {id:'eo1',name:'Andre Boone',role:'Striping Lead',email:'aboone@example.com',phone:'901-555-0143',type:'1099',availability:'part-time',startDate:addDays(3),status:'in-progress',
-        steps:EMP_STEPS.map(s=>({...s,done:['offer','portal'].includes(s.key)})),notes:'Promoted from applicant pool — strong references.',created:addDays(-4)},
-      {id:'eo2',name:'Darius Hall',role:'Floor Installer',email:'dhall@example.com',phone:'901-555-0163',type:'1099',availability:'full-time',startDate:addDays(7),status:'not-started',
-        steps:freshSteps(EMP_STEPS),notes:'AI screen 95 — approved, awaiting paperwork.',created:addDays(-1)},
-    ],
-    clientOnboardings:[
-      {id:'cb1',company:'DeSoto County School District',contact:'Angela Porter',email:'aporter@desotocountyschools.org',phone:'662-555-0182',service:'Gym Refresh x3 + restripes',value:18900,startDate:addDays(14),status:'in-progress',
-        steps:CLIENT_STEPS.map(s=>({...s,done:['kickoff','contract','deposit'].includes(s.key)})),notes:'Board-approved PO expected before walkthrough.',created:addDays(-6)},
-      {id:'cb2',company:'City of Little Rock Parks',contact:'Dana Whitfield',email:'dwhitfield@littlerock.gov',phone:'501-555-0122',service:'Outdoor Courts (6)',value:41000,startDate:addDays(21),status:'not-started',
-        steps:freshSteps(CLIENT_STEPS),notes:'Budget qualified — waiting on council sign-off.',created:addDays(-2)},
-    ],
-    chatLogs:[],
-    activity:[
-      {t:new Date(Date.now()-3600e3).toISOString(),msg:'Lead Score Agent scored Angela Porter 87 (hot)'},
-      {t:new Date(Date.now()-7200e3).toISOString(),msg:'Invoice Reminder Agent sent friendly reminder for L&L-2026-004'},
-      {t:new Date(Date.now()-10800e3).toISOString(),msg:'Job Dispatch Agent matched Crew B to DeSoto restripe'},
-      {t:new Date(Date.now()-86400e3).toISOString(),msg:'Competitor Watch Agent flagged Hussey fall promo in TN districts'},
-      {t:new Date(Date.now()-90000e3).toISOString(),msg:'Daily Ops Agent generated morning brief'},
-    ],
-  };
+  /* Empty local skeleton used only before a live session exists — no sample records. */
+  return {"accounts":[],"contacts":[],"leads":[],"quotes":[],"jobs":[],"timeEntries":[],"checklists":[],"checklistRuns":[],"invoices":[],"expenses":[],"payments":[],"revenue":[],"employees":[],"applicants":[],"candidates":[],"vendors":[],"purchaseOrders":[],"content":[],"campaigns":[],"tickets":[],"feedback":[],"wiki":[],"policies":[],"approvals":[],"notifications":[],"affiliates":[],"commissions":[],"interviews":[],"hirePackages":[],"filings":[],"tripPlans":[],"travelEvents":[],"demoGoLive":{"status":"setup","launchDate":null,"erasedDemo":false},"licenses":[],"demoGaps":[],"demoRequirements":[],"launchTasks":[],"settings":{"companyName":"Lines & Logos","adminEmail":"","fromEmail":"","invoiceTermsDays":30,"reminderCadence":"friendly ≤7d · firm 8–14d · final 15d+","dailyCron":"07:00 America/Chicago","weeklyCron":"Mon 08:00 America/Chicago","pricing":{"crewDayRate":350,"mileageRate":0.9,"hotelNightly":120,"perDiemPerPersonDay":45,"truckCapacity":3},"quotes":{"marginPct":35,"validityDays":30,"approvalEmail":""},"notifications":{"inApp":true,"email":true,"sms":false},"tax":{"enabled":true,"disclaimer":"Estimated combined state + local rate. Final tax is calculated by QuickBooks at invoicing."},"affiliate":{"enabled":true,"defaultPct":10,"recommendedPct":10,"minPayout":50,"cookieDays":90,"autoApprove":true,"payoutDays":"1st & 15th of the month","tiers":{"promoter":10,"creator":12,"partner":15},"basis":"completed job value (first job per referred account)"},"integrations":{"quickbooks":{"connected":false,"realmId":"","environment":"sandbox","syncTax":true,"lastSync":null},"stripe":{"connected":false,"publishableKey":"","lastSync":null}},"entity":{"legalName":"","entityType":"LLC","formationState":"TN","formationDate":"","einLast4":"","registeredAgent":{"name":"","feePerYear":0},"operatingStates":[],"foreignQualified":[]},"crm":{"followUpDays":14,"renewalWindowDays":60,"autoSurvey":true,"autoInvoiceOnComplete":true},"payroll":{"defaultHourlyRate":22,"payoutDay":"Friday"},"aiProviders":[],"agentRouting":{},"aiUsage":{"date":"","byProvider":{}},"setup":{"aiConfigured":false,"aiPromptedAt":null,"opencodeKey":""}},"surveys":[],"followUps":[],"payouts":[],"financialAlerts":[],"crmVisitors":[],"competitors":[],"employeeOnboardings":[],"clientOnboardings":[],"chatLogs":[],"activity":[]};
 }
 
 /* ================= DATA LAYER ================= */
 let LIVE = false;
 let D; // demo db
-try { D = JSON.parse(localStorage.getItem('ll_demo_db') || 'null'); } catch { D = null; }
+D = null;
 if (!D || !D.settings) { D = demoSeed(); persistDemo(); }
 else { const fresh = demoSeed(); for (const k of Object.keys(fresh)) if (D[k] === undefined) D[k] = fresh[k];
   for (const sk of Object.keys(fresh.settings)) { const fv = fresh.settings[sk], cv = D.settings[sk];   // deep-merge settings sections
     if (fv && typeof fv === 'object' && !Array.isArray(fv)) D.settings[sk] = Object.assign({}, fv, (cv && typeof cv === 'object' && !Array.isArray(cv)) ? cv : {});
     else if (cv === undefined || typeof cv !== typeof fv) D.settings[sk] = fv; }
   persistDemo(); } // merge new collections into existing demo db
-function persistDemo(){ localStorage.setItem('ll_demo_db', JSON.stringify(D)); }
+function persistDemo(){ /* local skeleton is never persisted */ }
 const uid = (p) => p + Math.random().toString(16).slice(2, 10);
 
 async function raw(path, opts){
@@ -439,7 +208,7 @@ const demoAgents = {
     const now = Date.now();
     for (const job of D.jobs.filter(j => j.status === 'complete')){
       if (D.settings.crm.autoSurvey && !D.surveys.some(s => s.jobId === job.id)){
-        D.surveys.push({ id: uid('sv'), token: 'demo-' + uid(''), accountId: job.accountId, jobId: job.id, sentAt: new Date().toISOString(), status: 'sent', rating: null, comment: '' });
+        D.surveys.push({ id: uid('sv'), token: 'local-' + uid(''), accountId: job.accountId, jobId: job.id, sentAt: new Date().toISOString(), status: 'sent', rating: null, comment: '' });
         out.surveysSent++; out.details.push(`Survey sent — ${job.title}`);
       }
       if (D.settings.crm.autoInvoiceOnComplete && !D.invoices.some(i => i.jobId === job.id) && job.value){
@@ -573,7 +342,7 @@ const demoAgents = {
     for (const empId of Object.keys(byEmp)){
       const hours = byEmp[empId].reduce((s,t) => s + t.hours, 0);
       const p = { id: uid('po'), employeeId: empId, employee: empName(empId), hours, rate, amount: Math.round(hours * rate),
-        periodStart: since, periodEnd: today(), status: 'pending', createdAt: new Date().toISOString(), method: 'Stripe transfer (simulated)' };
+        periodStart: since, periodEnd: today(), status: 'pending', createdAt: new Date().toISOString(), method: 'manual' };
       D.payouts.push(p); byEmp[empId].forEach(t => t.paidOut = p.id); made.push(p);
       logActivity(`Payroll: ${p.employee} — ${hours}h × $${rate} = ${fmt(p.amount)} (pending)`);
     }
@@ -680,7 +449,7 @@ async function approveApplicant(id){
   const a = D.applicants.find(a => a.id === id); a.status = 'approved';
   const emp = { id: uid('e'), name: `${a.firstName} ${a.lastName}`, role: a.position, type:'1099', w9Signed:false, rating:4.0, skills:(a.skills||'').split(/,\s*/), availability: a.availability || 'part-time' };
   D.employees.push(emp); logActivity(`Onboarding: ${emp.name} approved → portal link issued`); persistDemo();
-  return { employee: emp, portalToken: 'demo-' + emp.id, portalUrl: '/portal.html?token=demo-crew-token' };
+  return { employee: emp, portalToken: '', portalUrl: '' };
 }
 async function rejectApplicant(id, reason){
   if (LIVE) { const r = await raw(`/api/applicants/${id}/reject`, { method:'POST', body: JSON.stringify({ reason }) }); state.applicants = null; return r; }
@@ -735,28 +504,15 @@ async function runPayrollNow(){ if (LIVE) { const r = await raw('/api/payroll/ru
 async function payPayoutNow(id){ if (LIVE) { const r = await raw(`/api/payouts/${id}/pay`, { method:'POST' }); ['payouts','expenses','activity','notifications'].forEach(k => state[k] = null); return r; } return demoAgents.payPayout(id); }
 async function getPnl(){ if (LIVE) return raw('/api/finance/pnl'); return demoAgents.computePnl(); }
 async function getIntegrations(){ if (LIVE) return raw('/api/integrations');
-  return { quickbooks: { ...D.settings.integrations.quickbooks, mode: D.settings.integrations.quickbooks.connected ? 'connected' : 'simulated' },
-    stripe: { ...D.settings.integrations.stripe, secretKeySet: false, mode: 'simulated' },
+  return { quickbooks: { configured: false, connected: false, mode: 'not-configured' }, stripe: { configured: false, mode: 'not-configured' }, sms: { configured: false, mode: 'not-configured' },
     taxRates: Object.entries(TAX_RATES).map(([st, t]) => ({ state: st, name: t.name, rate: t.rate })) }; }
 async function integrationAction(kind, action, payload){   // kind: quickbooks|stripe, action: connect|disconnect|sync-taxes
   if (LIVE) return raw(`/api/integrations/${kind}/${action}`, { method:'POST', body: JSON.stringify(payload || {}) });
-  const itg = D.settings.integrations[kind];
-  if (action === 'connect'){ itg.connected = true; itg.lastSync = new Date().toISOString(); if (kind === 'quickbooks') itg.environment = (payload||{}).environment || 'sandbox'; }
-  if (action === 'disconnect') itg.connected = false;
-  if (action === 'sync-taxes'){ itg.lastSync = new Date().toISOString(); persistDemo(); return { ok: true, synced: Object.keys(TAX_RATES).length, lastSync: itg.lastSync, rates: TAX_RATES }; }
-  logActivity(`${kind === 'quickbooks' ? 'QuickBooks' : 'Stripe'} ${action}`); persistDemo();
-  return { ok: true, [kind]: itg };
+  throw new Error('Sign in to manage integrations');
 }
 async function stripeOverview(){
   if (LIVE) return raw('/api/stripe/overview');
-  const payments = D.payments || [];
-  const collected = payments.reduce((s,p) => s + p.amount, 0);
-  const paidOut = D.payouts.filter(p => p.status === 'paid').reduce((s,p) => s + p.amount, 0);
-  return { source: 'simulated',
-    balance: { available: collected - paidOut, pending: D.invoices.filter(i => i.status === 'sent').reduce((s,i) => s + i.amount, 0), currency: 'usd' },
-    charges: payments.slice().reverse().slice(0,10).map(p => ({ id: p.id, amount: p.amount, status: 'succeeded', method: p.method, created: p.date, invoice: (D.invoices.find(i => i.id === p.invoiceId)||{}).number || '—' })),
-    payouts: D.payouts.slice().reverse().slice(0,10), disputes: [],
-    note: 'Simulated from local books — set STRIPE_SECRET_KEY to switch to the live Stripe account feed.' };
+  return { source: 'not-configured', configured: false, charges: [], payouts: [], disputes: [], note: 'Sign in to see Stripe data.' };
 }
 async function saveSettings(s){
   if (LIVE) return raw('/api/settings', { method:'POST', body: JSON.stringify(s) });
@@ -868,7 +624,7 @@ function sidebar(active){
     <a class="sb-item" href="portal.html"><svg viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/><path d="M9 12l2 2 4-4"/></svg>Crew Portal</a>
     <a class="sb-item" href="index.html"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 4 5.7 4 9s-1.5 6.4-4 9c-2.5-2.6-4-5.7-4-9s1.5-6.4 4-9z"/></svg>Website</a>
     <div class="sb-foot"><div class="sb-user"><div class="av">${initials}</div><div><b>${esc(USER.name || 'User')}</b><small>${USER.role === 'client' ? 'Client portal' : USER.role === 'owner' ? 'Owner' : 'Contractor'}</small></div><button onclick="OS.logout()">Log out</button></div>
-    <span class="badge-demo" id="modeBadge" style="display:${LIVE ? 'none' : 'block'}">DEMO MODE</span></div>`;
+    <span class="badge-demo" id="modeBadge" style="display:${LIVE ? 'none' : 'block'}">NOT SIGNED IN</span></div>`;
 }
 function mobileNav(active){
   return `<nav class="m-nav"><img src="logo-hero.png" alt="L&L">${NAV.filter(n => can(USER.role, n.g)).map(n => `<a class="${n.key === active ? 'active' : ''}" href="${n.page}">${n.label}</a>`).join('')}<a href="portal.html">Portal</a><a href="index.html">Site</a></nav>`;
@@ -912,7 +668,7 @@ const cbSvg = (k) => `<svg viewBox="0 0 24 24">${CB_ICON[k]}</svg>`;
 function demoChatReply(msg){
   const m = (msg || '').toLowerCase();
   if (/^(hi|hello|hey|yo|good (morning|afternoon|evening))\b/.test(m))
-    return 'Hey — I\'m the Lines & Logos assistant (demo data). Ask me about overdue invoices, hot leads, jobs, onboarding status, open quotes, or say "brief".';
+    return 'Hey — I\'m the Lines & Logos assistant. Ask me about overdue invoices, hot leads, jobs, onboarding status, open quotes, or say "brief".';
   if (/onboard/.test(m)) {
     const e = D.employeeOnboardings, c = D.clientOnboardings;
     const line = o => `  • ${o.name || o.company} — ${o.steps.filter(s=>s.done).length}/${o.steps.length} steps (${o.status})`;
@@ -969,7 +725,7 @@ function demoChatReply(msg){
   }
   if (/payroll|pay crew|contractor pay/.test(m)) {
     const pend = D.payouts.filter(p => p.status === 'pending');
-    return `Contractor payroll: ${pend.length} pending payout(s) totaling ${fmt(pend.reduce((s,p)=>s+p.amount,0))}. Finance → Payouts can run payroll and pay out via the Stripe rail (simulated until keys are set).`;
+    return `Contractor payroll: ${pend.length} pending payout(s) totaling ${fmt(pend.reduce((s,p)=>s+p.amount,0))}. Finance → Payouts can run payroll and record payouts (manual payment; no Stripe transfer is sent).`;
   }
   if (/help|what can you|command/.test(m))
     return 'I can answer from company data. Try:\n  • "overdue invoices"\n  • "hot leads"\n  • "jobs today"\n  • "onboarding status"\n  • "open quotes"\n  • "pending approvals"\n  • "daily brief"\n  • "profit & loss" · "stripe alerts" · "tax rates"\n  • "crm status" · "payroll" · "run scan" · "run crm"';
@@ -987,7 +743,7 @@ function mountChatbot(){
   root.innerHTML = `
     <section id="cbWin" role="dialog" aria-label="Lines &amp; Logos assistant">
       <header id="cbHead">
-        <div class="cb-title"><span class="cb-dot"></span><div><b>L&amp;L Assistant</b><small>${LIVE ? 'Live company data' : 'Demo data'}</small></div></div>
+        <div class="cb-title"><span class="cb-dot"></span><div><b>L&amp;L Assistant</b><small>${LIVE ? 'Live company data' : 'Sign in to use live data'}</small></div></div>
         <div class="cb-icons">
           <button id="cbDl" title="Download transcript" aria-label="Download transcript">${cbSvg('download')}</button>
           <button id="cbMin" title="Minimize" aria-label="Minimize chat">${cbSvg('minus')}</button>
@@ -1086,20 +842,8 @@ async function boot(activePage, pageTitle, initFn){
   if (TOKEN) try {
     const r = await fetch(BASE + '/api/me', { headers: { Authorization: 'Bearer ' + TOKEN } });
     if (r.ok) { LIVE = true; const me = await r.json(); Object.assign(USER, me); }
-  } catch { /* offline preview — fall through to demo mode below */ }
-  if (!TOKEN && !LIVE) {
-    /* Probe the server once: if it's genuinely unreachable (file preview, static
-       host, laptop offline), run as browser demo rather than bouncing to a login
-       page that can't authenticate anyway. A reachable server keeps the login gate. */
-    try {
-      const ping = await fetch(BASE + '/api/health', { cache: 'no-store' });
-      if (!ping.ok) throw new Error('down');
-    } catch {
-      /* In-memory only, never persisted: a later visit to a live server must
-         still face the normal login gate. */
-      DEMO_OK = true;
-    }
-  }
+    else if (r.status === 401) { localStorage.removeItem('ll_token'); localStorage.removeItem('ll_user'); location.replace('login.html'); return; }
+  } catch { /* server unreachable — pages render empty states */ }
   document.title = pageTitle + ' — Lines & Logos';
   /* role-based access: backend pages are unreachable for non-staff roles.
      Client/partner/crew accounts are redirected to their own portal. */
