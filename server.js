@@ -449,14 +449,26 @@ function load(){
       else if (cv === undefined || typeof cv !== typeof fv) db.settings[sect] = fv;   // self-heal scalars corrupted into objects (or vice versa)
     }
     db._v = DB_VERSION; save();
-  } catch { db = seed(); db._v = DB_VERSION; save(); }
+  } catch (e) {
+    /* never silently overwrite an existing-but-unreadable db: set it aside first */
+    if (fs.existsSync(DB_FILE)) {
+      const aside = DB_FILE + '.corrupt-' + Date.now();
+      try { fs.renameSync(DB_FILE, aside); console.error('[db] unreadable db.json moved to ' + aside + ' (' + e.message + ') — restore from data/backups if needed'); } catch {}
+    }
+    db = seed(); db._v = DB_VERSION; save();
+  }
 }
-function save(){ fs.mkdirSync(path.dirname(DB_FILE), {recursive:true}); fs.writeFileSync(DB_FILE, JSON.stringify(db,null,2)); }
+function save(){
+  fs.mkdirSync(path.dirname(DB_FILE), {recursive:true});
+  const tmp = DB_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(db,null,2));
+  fs.renameSync(tmp, DB_FILE);   // atomic replace: a crash never leaves a torn file
+}
 load();
 
 /* ================= helpers ================= */
 function json(res, code, body){ res.writeHead(code, {'Content-Type':'application/json','Access-Control-Allow-Origin':'*'}); res.end(JSON.stringify(body)); }
-function body(req, maxBytes = Infinity){
+function body(req, maxBytes = 10 * 1024 * 1024){
   return new Promise(resolve => {
     let s = '', size = 0, tooLarge = false;
     req.on('data', c => {
@@ -2232,7 +2244,15 @@ function serveStatic(res, p){
      Everything else under data/ (db.json, backups, resumes, chat attachments)
      is reachable only through authenticated API routes. */
   const segs = p.split('/').filter(Boolean);
-  if (p.includes('..') || segs.some(s => s.startsWith('.'))) return json(res, 403, { error: 'Forbidden' });
+  if (p.includes('..') || segs.some((s, i) => s.startsWith('.') && !(i === 0 && s === '.well-known'))) return json(res, 403, { error: 'Forbidden' });
+  /* never serve server source, libs, docs, deploy/packaging files, backups, or manifests */
+  const PUBLIC_DIRS = new Set(['assets', 'icons', 'data', '.well-known']);
+  if (segs.length > 1 && !PUBLIC_DIRS.has(segs[0])) return json(res, 404, { error: 'Not found' });
+  if (segs.length === 1) {
+    const ext = path.extname(segs[0]).toLowerCase();
+    const okRoot = ['.html', '.png', '.jpg', '.ico', '.svg', '.webmanifest', '.txt', '.xml'].includes(ext) || segs[0] === 'sw.js';
+    if (!okRoot) return json(res, 404, { error: 'Not found' });
+  }
   if (segs[0] === 'data'){
     const ok = segs.length === 3 && segs[1] === 'uploads'
       && (db.gallery || []).some(g => g.status === 'approved' && g.url === 'data/uploads/' + segs[2]);
@@ -5202,7 +5222,8 @@ collRoutes(routes, 'commissions', { prefix: 'cm' });
 collRoutes(routes, 'filings', { prefix: 'fl', defaults: { status: 'upcoming' } });
 
 /* ================= router ================= */
-process.on('uncaughtException', e => console.error('[uncaught]', e.message)); // demo server: log, keep serving
+process.on('uncaughtException', e => console.error('[uncaught]', e && e.stack || e)); // log, keep serving
+process.on('unhandledRejection', e => console.error('[unhandledRejection]', e && e.stack || e));
 const ID_ACTIONS = {
   'quotes/convert':'POST /api/quotes/convert', 'jobs/dispatch':'POST /api/jobs/dispatch', 'jobs/status-update':'POST /api/jobs/status-update',
   'checklists/run':'POST /api/checklists/run', 'invoices/remind':'POST /api/invoices/remind',
@@ -5263,7 +5284,7 @@ routes['POST /api/gallery/reject'] = async (req,res, id) => {
   g.status = 'rejected'; save(); json(res,200,g);
 };
 
-http.createServer(async (req,res) => {
+const server = http.createServer(async (req,res) => {
   try {
     /* Phase 3 — security headers on every response */
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -5550,8 +5571,25 @@ http.createServer(async (req,res) => {
       }
     } catch (e) { /* tracking must never break a page */ }
     serveStatic(res, p);
-  } catch(e) { json(res,500,{ error: e.message }); }
-}).listen(PORT, () => console.log(`Lines & Logos Business Suite v2 → http://localhost:${PORT} (${AGENT_CATALOG.length} agents, ${Object.keys(routes).length} routes)`));
+  } catch(e) {
+    console.error('[500]', req.method, req.url, e && e.stack || e);
+    if (!res.headersSent) json(res,500,{ error: process.env.NODE_ENV === 'production' ? 'Internal server error' : e.message });
+  }
+});
+server.listen(PORT, () => console.log(`Lines & Logos Business Suite v2 → http://localhost:${PORT} (${AGENT_CATALOG.length} agents, ${Object.keys(routes).length} routes)`));
+
+/* graceful shutdown: flush the db, stop accepting connections, then exit */
+let shuttingDown = false;
+function shutdown(sig){
+  if (shuttingDown) return; shuttingDown = true;
+  console.log(`[${sig}] shutting down…`);
+  try { save(); } catch (e) { console.error('final save failed:', e.message); }
+  if (typeof llamaChild !== 'undefined' && llamaChild) { try { llamaChild.kill('SIGTERM'); } catch {} }
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 5000).unref();
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
 
 /* ================= logistics monitor (server's own timer) ================= */
 try {

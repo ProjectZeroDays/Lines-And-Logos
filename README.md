@@ -536,7 +536,7 @@ It holds 25 real, researched prospects (school districts, YMCAs, churches, parks
 
 1. Branch: `feat/<scope>-<summary>` · `fix/<scope>-<summary>` · `sec/<scope>-<summary>`
 2. Commits: conventional — `feat(agents): add eval harness scenario for refunds`
-3. Before PR: `node --check server.js` clean; browser pass on affected pages (desktop + mobile, zero console errors); **no invented claims** (prices, testimonials, certifications) — verify or mark pending; docs updated with the code.
+3. Before PR: `npm run check && npm test` green (also run by CI); browser pass on affected pages (desktop + mobile, zero console errors); **no invented claims** (prices, testimonials, certifications) — verify or mark pending; docs updated with the code.
 4. PRs describe security impact first. Every new public POST route must declare its place in the `PUBLIC_PATHS` allowlist.
 
 ## Code of conduct
