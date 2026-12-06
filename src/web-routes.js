@@ -297,8 +297,13 @@ routes['POST /api/admin/gallery/:id/reject'] = async (req,res, id) => {
 };
 
 /* ============ INQUIRIES / CS CHAT / REVIEWS / GALLERY / CALENDAR ============ */
+const EMAIL_RE = /^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$/;
+const bounded = (v, n) => (typeof v === 'string' ? v : '').trim().slice(0, n);
 routes['POST /api/inquiry'] = async (req,res) => {                     // public — contact form
-  const b = await body(req); if (!b.message) return json(res,400,{error:'Message required'});
+  const b = await body(req);
+  b.message = bounded(b.message, 5000); b.name = bounded(b.name, 120); b.email = bounded(b.email, 254);
+  if (!b.message) return json(res,400,{error:'Message required'});
+  if (b.email && !EMAIL_RE.test(b.email)) return json(res,400,{error:'Invalid email address'});
   const q = addInquiry('contact', b.name, b.email, b.message);
   notify(ctx.db.settings.quotes.approvalEmail, `New inquiry (${q.intent}) from ${q.name}`, q.message.slice(0,200), ['in-app','email']);
   json(res,201, q);
@@ -391,6 +396,7 @@ routes['POST /api/passkey/register'] = async (req,res) => {           // auth re
 };
 routes['POST /api/passkey/login'] = async (req,res) => {              // public — device-bound key check
   const b = await body(req);
+  if (typeof b.email !== 'string' || b.email.length > 254) return json(res,400,{error:'Valid email required'});
   const u = ctx.db.users.find(u => u.email === b.email);
   const pk = u && (u.passkeys||[]).find(p => p.keyHash === hash(b.key||''));
   if (!pk) return json(res,401,{error:'Unknown passkey'});
@@ -410,6 +416,8 @@ routes['POST /api/forgot'] = async (req,res) => {                     // public 
 };
 routes['POST /api/reset'] = async (req,res) => {                      // public — consumes token
   const b = await body(req);
+  if (typeof b.token !== 'string' || typeof b.password !== 'string' || b.password.length < 12 || b.password.length > 256)
+    return json(res,400,{error:'Password must be 12–256 characters'});
   const r = ctx.db.passwordResets.find(r => r.token === b.token && !r.used && r.expires > Date.now());
   if (!r) return json(res,400,{error:'Reset link invalid or expired'});
   const u = ctx.db.users.find(u => u.email === r.email);
@@ -421,7 +429,10 @@ routes['POST /api/reset'] = async (req,res) => {                      // public 
 /* public quote request — Pricing Agent builds the line-item quote instantly */
 routes['POST /api/quote-request'] = async (req,res) => {
   const b = await body(req);
+  for (const k of ['service','name','email','phone','facility','city','ref']) if (b[k] != null) b[k] = bounded(b[k], k==='email'?254:200);
   if (!b.service || !b.name) return json(res,400,{error:'Service and name required'});
+  if (b.email && !EMAIL_RE.test(b.email)) return json(res,400,{error:'Invalid email address'});
+  b.sqft = Math.min(Math.max(Number(b.sqft) || 0, 0), 5e6); b.miles = Math.min(Math.max(Number(b.miles) || 0, 0), 3000);
   const quote = buildQuote(b);
   const ref = 'Q' + crypto.randomBytes(4).toString('hex').toUpperCase();
   const qr = { id: uid('qr'), ref, name: b.name, email: b.email || '', phone: b.phone || '',
