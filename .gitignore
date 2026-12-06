@@ -11,3 +11,4 @@ releases/SHA256SUMS.txt
 .env
 data/db.json.tmp
 data/db.json.corrupt-*
+data/db.json

@@ -14,6 +14,9 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const log = require('./lib/logger');
+const httpLib = require('./lib/http');
+const { applyCors, applyHsts } = httpLib;
 
 /* .env loader — zero-dep. Real environment variables always win over the file;
    .env is git-ignored and never written to db.json or any API response. */
@@ -29,7 +32,7 @@ const PORT = process.env.PORT || 3001;
 const ROOT = __dirname;
 const DB_FILE = path.join(ROOT, 'data', 'db.json');
 const CRON_SECRET = process.env.CRON_SECRET || '';
-if (!CRON_SECRET) console.warn('WARNING: CRON_SECRET is not set — /api/cron/daily and /api/cron/weekly are callable by anyone. Set CRON_SECRET in .env to restrict them.');
+if (!CRON_SECRET) log.warn('WARNING: CRON_SECRET is not set — /api/cron/daily and /api/cron/weekly are callable by anyone. Set CRON_SECRET in .env to restrict them.');
 const uid = (p) => p + crypto.randomBytes(4).toString('hex');
 function hash(s){ return crypto.createHash('sha256').update(s).digest('hex'); }
 /* Phase 3 — salted scrypt password hashing (Node built-in, zero deps) */
@@ -453,7 +456,7 @@ function load(){
     /* never silently overwrite an existing-but-unreadable db: set it aside first */
     if (fs.existsSync(DB_FILE)) {
       const aside = DB_FILE + '.corrupt-' + Date.now();
-      try { fs.renameSync(DB_FILE, aside); console.error('[db] unreadable db.json moved to ' + aside + ' (' + e.message + ') — restore from data/backups if needed'); } catch {}
+      try { fs.renameSync(DB_FILE, aside); log.error('unreadable db.json moved aside — restore from data/backups if needed', { aside, error: e.message }); } catch {}
     }
     db = seed(); db._v = DB_VERSION; save();
   }
@@ -467,7 +470,7 @@ function save(){
 load();
 
 /* ================= helpers ================= */
-function json(res, code, body){ res.writeHead(code, {'Content-Type':'application/json','Access-Control-Allow-Origin':'*'}); res.end(JSON.stringify(body)); }
+function json(res, code, body){ res.writeHead(code, {'Content-Type':'application/json'}); res.end(JSON.stringify(body)); }
 function body(req, maxBytes = 10 * 1024 * 1024){
   return new Promise(resolve => {
     let s = '', size = 0, tooLarge = false;
@@ -482,7 +485,20 @@ function body(req, maxBytes = 10 * 1024 * 1024){
     });
   });
 }
-function auth(req){ const h=req.headers.authorization||''; const tok=h.replace(/^Bearer\s+/i,''); return db.users.find(u=>u.token===tok)||null; }
+const SESSION_MS = Math.max(1, Number(process.env.LL_SESSION_DAYS) || 30) * 864e5;
+function auth(req){
+  const h = req.headers.authorization || ''; const tok = h.replace(/^Bearer\s+/i, '');
+  if (!tok) return null;
+  const u = db.users.find(u => u.token === tok);
+  if (!u) return null;
+  if (!u.tokenAt) u.tokenAt = Date.now();                      // legacy tokens start their TTL on first use
+  return Date.now() - u.tokenAt > SESSION_MS ? null : u;       // expired: user must log in again
+}
+/* issue (or rotate, if expired) the staff session token at login */
+function issueStaffToken(u){
+  if (!u.token || !u.tokenAt || Date.now() - u.tokenAt > SESSION_MS){ u.token = crypto.randomBytes(24).toString('hex'); u.tokenAt = Date.now(); save(); }
+  return u.token;
+}
 /* API-level role gate — mirrors the front-end nav. owner/admin pass all;
    exec = owner/admin only; office = desk staff; staff = desk+field. */
 const STAFF = ['owner','admin','manager','staff'];
@@ -2236,31 +2252,16 @@ collRoutes(routes, 'subscribers', { prefix: 'sub' });
 collRoutes(routes, 'campaigns', { prefix: 'cmp' });
 
 /* ================= static ================= */
-const MIME = {'.html':'text/html','.css':'text/css','.js':'text/javascript','.png':'image/png','.svg':'image/svg+xml','.json':'application/json','.ico':'image/x-icon','.webmanifest':'application/manifest+json',
-  '.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.webp':'image/webp','.mp4':'video/mp4','.webm':'video/webm','.mov':'video/quicktime','.woff2':'font/woff2','.woff':'font/woff'};
-function serveStatic(res, p){
-  /* Hardening: never serve dotfiles (.env!), and never serve the data tree
-     except approved gallery photos referenced by db.gallery (public by design).
-     Everything else under data/ (db.json, backups, resumes, chat attachments)
-     is reachable only through authenticated API routes. */
-  const segs = p.split('/').filter(Boolean);
-  if (p.includes('..') || segs.some((s, i) => s.startsWith('.') && !(i === 0 && s === '.well-known'))) return json(res, 403, { error: 'Forbidden' });
-  /* never serve server source, libs, docs, deploy/packaging files, backups, or manifests */
-  const PUBLIC_DIRS = new Set(['assets', 'icons', 'data', '.well-known']);
-  if (segs.length > 1 && !PUBLIC_DIRS.has(segs[0])) return json(res, 404, { error: 'Not found' });
-  if (segs.length === 1) {
-    const ext = path.extname(segs[0]).toLowerCase();
-    const okRoot = ['.html', '.png', '.jpg', '.ico', '.svg', '.webmanifest', '.txt', '.xml'].includes(ext) || segs[0] === 'sw.js';
-    if (!okRoot) return json(res, 404, { error: 'Not found' });
-  }
-  if (segs[0] === 'data'){
-    const ok = segs.length === 3 && segs[1] === 'uploads'
-      && (db.gallery || []).some(g => g.status === 'approved' && g.url === 'data/uploads/' + segs[2]);
-    if (!ok) return json(res, 404, { error: 'Not found' });
-  }
-  let fp = path.join(ROOT, p === '/' ? 'index.html' : p);
-  if (fp !== ROOT && !fp.startsWith(ROOT + path.sep)) return json(res, 403, { error: 'Forbidden' });
-  fs.readFile(fp, (e,c) => { if (e) return json(res,404,{error:'Not found'}); res.writeHead(200,{'Content-Type':MIME[path.extname(fp)]||'application/octet-stream'}); res.end(c); });
+const MIME = httpLib.MIME;
+function serveStatic(req, res, p){
+  /* public files only: see lib/http.js. data/ is reachable solely for approved gallery photos;
+     everything else (db.json, backups, resumes, chat attachments) goes through authenticated API routes. */
+  httpLib.serveStatic(req, res, p, {
+    root: ROOT,
+    galleryAllows: rel => (db.gallery || []).some(g => g.status === 'approved' && g.url === rel),
+    notFound: r => json(r, 404, { error: 'Not found' }),
+    forbidden: r => json(r, 403, { error: 'Forbidden' }),
+  });
 }
 
 /* generic collection routes factory */
@@ -2296,7 +2297,7 @@ Object.assign(routes, {
     const u = { id: uid('u'), name, email, role:'owner', pass: scryptHash(b.password), token: crypto.randomBytes(24).toString('hex') };
     db.users.push(u);
     logActivity('Owner account created via first-run setup'); save();
-    json(res,201,{ token: u.token, user: { id:u.id, name:u.name, email:u.email, role:u.role } });
+    json(res,201,{ token: issueStaffToken(u), user: { id:u.id, name:u.name, email:u.email, role:u.role } });
   },
   'POST /api/login': async (req,res) => {
     const { email, password } = await body(req);
@@ -2310,7 +2311,7 @@ Object.assign(routes, {
     const u = db.users.find(x => x.email === email && verifyPassword(password, x.pass));
     if (!u) return json(res,401,{ error:'Invalid credentials' });
     if (!String(u.pass).startsWith('scrypt:')){ u.pass = scryptHash(password); save(); }  // opportunistic upgrade
-    json(res,200,{ token:u.token, user:{ id:u.id, name:u.name, email:u.email, role:u.role } });
+    json(res,200,{ token:issueStaffToken(u), user:{ id:u.id, name:u.name, email:u.email, role:u.role } });
   },
   'GET /api/me': async (req,res) => { const u = auth(req); if (!u) return json(res,401,{error:'Unauthorized'}); json(res,200,{ id:u.id, name:u.name, email:u.email, role:u.role }); },
 
@@ -2633,7 +2634,7 @@ routes['POST /api/passkey/login'] = async (req,res) => {              // public 
   const u = db.users.find(u => u.email === b.email);
   const pk = u && (u.passkeys||[]).find(p => p.keyHash === hash(b.key||''));
   if (!pk) return json(res,401,{error:'Unknown passkey'});
-  json(res,200,{ token: u.token, user:{ id:u.id, name:u.name, email:u.email, role:u.role }, passkey: pk.name });
+  json(res,200,{ token: issueStaffToken(u), user:{ id:u.id, name:u.name, email:u.email, role:u.role }, passkey: pk.name });
 };
 routes['POST /api/forgot'] = async (req,res) => {                     // public — issues reset token (demo returns link)
   const b = await body(req);
@@ -3021,7 +3022,7 @@ function backupDb(reason = 'manual'){
     const files = fs.readdirSync(dir).filter(f => f.startsWith('db-')).sort();
     for (const old of files.slice(0, -10)) fs.unlinkSync(path.join(dir, old));   // keep last 10
     return name;
-  } catch (e) { console.error('backup failed:', e.message); return null; }
+  } catch (e) { log.error('backup failed', { error: e.message }); return null; }
 }
 /* ================= KIMI CLAW — coding-agent orchestration console ================= */
 function clawConfig(){ return db.settings.claw ||= { repo:'ProjectZeroDays/lines-and-logos-business-os', branch:'main', agents:[], schedules:[], jobs:[] }; }
@@ -3457,7 +3458,7 @@ routes['POST /api/market-intel'] = async (req,res) => {   // fed by Kimi Claw 'm
 };
 
 routes['POST /api/rotate-tokens'] = async (req,res) => {   // admin: invalidate every session (post-incident hygiene)
-  for (const u of db.users){ u.token = crypto.randomBytes(24).toString('hex'); }
+  for (const u of db.users){ u.token = crypto.randomBytes(24).toString('hex'); u.tokenAt = Date.now(); }
   logActivity('Security: all session tokens rotated by admin'); save();
   json(res,200,{ ok:true, rotated: db.users.length });
 };
@@ -5222,8 +5223,8 @@ collRoutes(routes, 'commissions', { prefix: 'cm' });
 collRoutes(routes, 'filings', { prefix: 'fl', defaults: { status: 'upcoming' } });
 
 /* ================= router ================= */
-process.on('uncaughtException', e => console.error('[uncaught]', e && e.stack || e)); // log, keep serving
-process.on('unhandledRejection', e => console.error('[unhandledRejection]', e && e.stack || e));
+process.on('uncaughtException', e => log.error('uncaughtException', { stack: String(e && e.stack || e) })); // log, keep serving
+process.on('unhandledRejection', e => log.error('unhandledRejection', { stack: String(e && e.stack || e) }));
 const ID_ACTIONS = {
   'quotes/convert':'POST /api/quotes/convert', 'jobs/dispatch':'POST /api/jobs/dispatch', 'jobs/status-update':'POST /api/jobs/status-update',
   'checklists/run':'POST /api/checklists/run', 'invoices/remind':'POST /api/invoices/remind',
@@ -5285,6 +5286,8 @@ routes['POST /api/gallery/reject'] = async (req,res, id) => {
 };
 
 const server = http.createServer(async (req,res) => {
+  const t0 = Date.now();
+  res.on('finish', () => { if (!req.url.startsWith('/assets/') && !req.url.startsWith('/icons/')) log.info('request', { method: req.method, path: req.url.split('?')[0], status: res.statusCode, ms: Date.now() - t0 }); });
   try {
     /* Phase 3 — security headers on every response */
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -5295,7 +5298,8 @@ const server = http.createServer(async (req,res) => {
     const u = new URL(req.url, 'http://x');
     const p = u.pathname;
 
-    if (req.method === 'OPTIONS') { res.writeHead(204,{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Content-Type,Authorization','Access-Control-Allow-Methods':'GET,POST,PATCH,DELETE,OPTIONS'}); return res.end(); }
+    applyCors(req, res); applyHsts(req, res);
+    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
 
     // authenticated staff download for files attached in the public website chat
     const chatAttachmentMatch = p.match(/^\/api\/chat-attachment\/([A-Za-z0-9]+)$/);
@@ -5570,20 +5574,20 @@ const server = http.createServer(async (req,res) => {
         analytics2.track(db, req, p === '/' ? '/index.html' : p);
       }
     } catch (e) { /* tracking must never break a page */ }
-    serveStatic(res, p);
+    serveStatic(req, res, p);
   } catch(e) {
-    console.error('[500]', req.method, req.url, e && e.stack || e);
+    log.error('request failed', { method: req.method, path: req.url.split('?')[0], stack: String(e && e.stack || e) });
     if (!res.headersSent) json(res,500,{ error: process.env.NODE_ENV === 'production' ? 'Internal server error' : e.message });
   }
 });
-server.listen(PORT, () => console.log(`Lines & Logos Business Suite v2 → http://localhost:${PORT} (${AGENT_CATALOG.length} agents, ${Object.keys(routes).length} routes)`));
+server.listen(PORT, () => log.info(`Lines & Logos Business Suite v2 → http://localhost:${PORT}`, { agents: AGENT_CATALOG.length, routes: Object.keys(routes).length }));
 
 /* graceful shutdown: flush the db, stop accepting connections, then exit */
 let shuttingDown = false;
 function shutdown(sig){
   if (shuttingDown) return; shuttingDown = true;
-  console.log(`[${sig}] shutting down…`);
-  try { save(); } catch (e) { console.error('final save failed:', e.message); }
+  log.info('shutting down', { signal: sig });
+  try { save(); } catch (e) { log.error('final save failed', { error: e.message }); }
   if (typeof llamaChild !== 'undefined' && llamaChild) { try { llamaChild.kill('SIGTERM'); } catch {} }
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 5000).unref();

@@ -852,5 +852,6 @@ async function runCron(){await OS.cron('daily');OS.toast('Daily cron ran — bri
 OS.boot('admin','Agents & Admin',async()=>{await Promise.all([OS.list('approvals'),OS.list('accounts'),OS.list('notifications'),OS.list('followUps')]);renderTabs();await render();});
 </script>
 <script src="assets/pwa.js" defer></script>
+<script src="assets/a11y.js" defer></script>
 </body>
 </html>
