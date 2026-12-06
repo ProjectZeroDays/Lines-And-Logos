@@ -207,22 +207,7 @@ node server.js
 # → Public site:  http://localhost:3001/index.html
 ```
 
-**Demo logins** (change before any real use — see Security):
-
-| Role | Email | Password |
-| --- | --- | --- |
-| Admin / Owner | `admin@linesandlogos.com` | `onepaint` |
-| Crew | `crew@linesandlogos.com` | `crew2026` |
-
-## Dependencies
-
-**Runtime: none.** The server uses only Node.js built-ins (`http`, `fs`, `path`, `crypto`).
-
-| Category | Component | Purpose |
-| --- | --- | --- |
-| Optional local inference | `llama.cpp` `llama-server` binary | Local Hugging Face GGUF hosting (BYOK `localhf` preset). Download the Ubuntu-x64 tarball into `$LLAMA_HOME/bin`, GGUF weights into `$LLAMA_HOME/models`. Not required for any other feature. |
-| Optional native shells | Electron / Capacitor config | Desktop/mobile wrappers; the web app is fully functional without them. |
-| Browser-verified | Chromium (Playwright) | Used in development for the desktop+mobile regression matrix; not a runtime dependency. |
+**First run:** the app starts empty. Open `/dashboard.html` and create the owner account (one-time setup, 12+ char password). There are no default or demo credentials.
 
 ## Configuration
 

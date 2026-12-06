@@ -61,8 +61,6 @@ function scryptVerify(password, stored){
 function verifyPassword(password, stored){
   return String(stored).startsWith('scrypt:') ? scryptVerify(password, stored) : hash(password) === stored;
 }
-const loginBuckets = new Map();
-ctx.loginBuckets = loginBuckets;   // per-IP login throttle
 function migratePasswords(){
   let changed = false;
   for (const u of ctx.db.users || []){

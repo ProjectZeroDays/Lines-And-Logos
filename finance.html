@@ -94,7 +94,7 @@ async function stripeInvoice(id, email){
   OS.toast('Creating Stripe invoice…');
   const r=await fetch('/api/stripe/invoice',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+OS.TOKEN},body:JSON.stringify({invoiceId:id,...(email?{email}:{})})}).then(r=>r.json()).catch(()=>null);
   if(!r) return OS.toast('Request failed');
-  if(r.simulated) return OS.toast(r.reason||'Stripe not configured',7000);
+  if(r.configured===false) return OS.toast(r.error||'Stripe not configured',7000);
   if(r.needEmail){
     const em=prompt('Customer email for '+r.customer+' — Stripe emails them the payment link:','');
     if(em) return stripeInvoice(id, em.trim());
@@ -152,7 +152,7 @@ async function vPayouts(){
   const payouts=await OS.list('payouts');
   const pend=payouts.filter(p=>p.status==='pending');
   OS.$('#view').innerHTML=`
-  <div class="banner info" style="display:block">Payroll aggregates the last 14 days of time entries per contractor at the standard hourly rate. Paying out sends a Stripe transfer (simulated until <b>STRIPE_SECRET_KEY</b> is set) and posts the expense automatically.
+  <div class="banner info" style="display:block">Payroll aggregates the last 14 days of time entries per contractor at the standard hourly rate. Marking a payout paid records that you paid the contractor outside the app (no transfer is sent) and posts the expense automatically.
     <button class="btn btn-sm" style="margin-left:12px" onclick="runPayroll()">▶ Run Payroll</button></div>
   <div class="kpis">
     <div class="kpi" style="--accent:var(--orange)"><div class="lbl">Pending payouts</div><div class="val">${fmt(pend.reduce((s,p)=>s+p.amount,0))}</div><div class="delta" style="--c:var(--orange)">${pend.length} awaiting payment</div></div>
@@ -197,7 +197,7 @@ async function vStripe(){
   OS.$('#view').innerHTML=`
   <div class="banner ${o.source==='stripe-live'?'good':'info'}" style="display:block">${o.source==='stripe-live'
     ?'Live feed from the Stripe account API.'
-    :esc(o.note||'Simulated from local books — set STRIPE_SECRET_KEY to switch to the live Stripe account feed.')}</div>
+    :esc(o.error?('Stripe error: '+o.error):(o.note||'Stripe is not configured — set STRIPE_SECRET_KEY.'))}</div>
   <div class="kpis">
     <div class="kpi" style="--accent:var(--green)"><div class="lbl">Available balance</div><div class="val">${fmt(Math.round(avail||0))}</div><div class="delta" style="--c:var(--green)">${esc(o.source)}</div></div>
     <div class="kpi" style="--accent:var(--yellow)"><div class="lbl">Pending</div><div class="val">${fmt(Math.round(pend||0))}</div><div class="delta">in transit / open invoices</div></div>

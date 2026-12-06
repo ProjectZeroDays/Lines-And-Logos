@@ -3,6 +3,9 @@ const fs = require('fs');
 const path = require('path');
 const securityAgent = require('../lib/security');
 const seoAgent = require('../lib/seo');
+const quickbooks = require('../lib/quickbooks');
+const twilio = require('../lib/twilio');
+const { redact, stripWritable } = require('../lib/redact');
 
 module.exports = function (ctx) {
 const { CLIENT_STEPS, CRON_SECRET, DB_FILE, EMP_STEPS, ROOT, TAX_RATES, acctName, addAccountNote, addInquiry, agents, auth, backupDb, body, buildQuote, capacity, careerReminders, chatAnswer, collRoutes, computePnl, crmSweep, deliverDueShipments, draftProcurement, equipmentAlerts, financeScan, freshSteps, json, load, logActivity, materialsForJob, memoryCaptureFromActivity, notify, notifyAffiliate, payAffiliate, payPayout, placeOrder, pushToRole, routes, runPayroll, save, scheduleInterview, sendEmail, seoAudit, serviceBrain, spendAudit, stripeOverview, uid, weeklyMemo, withProgress } = ctx;
@@ -196,11 +199,11 @@ routes['POST /api/approvals/decide'] = async (req,res,id) => {
   logActivity(`Approval ${a.status}: ${a.title}`); save(); json(res,200,a);
 };
 routes['GET /api/notifications'] = async (req,res) => json(res,200, ctx.db.notifications.slice().reverse());
-routes['GET /api/settings'] = async (req,res) => json(res,200, ctx.db.settings);
+routes['GET /api/settings'] = async (req,res) => json(res,200, redact(ctx.db.settings));
 routes['POST /api/settings'] = async (req,res) => {
   const b = await body(req);
   const deep = (t,src)=>{ for (const k of Object.keys(src)){ if (src[k] && typeof src[k]==='object' && !Array.isArray(src[k]) && t[k] && typeof t[k]==='object' && !Array.isArray(t[k])) deep(t[k],src[k]); else t[k]=src[k]; } };
-  deep(ctx.db.settings, b); save(); logActivity('Settings updated'); json(res,200,ctx.db.settings);
+  deep(ctx.db.settings, stripWritable(b)); save(); logActivity('Settings updated'); json(res,200,redact(ctx.db.settings));
 };
 routes['GET /api/competitors'] = async (req,res) => json(res,200, ctx.db.competitors);
 
@@ -356,40 +359,82 @@ routes['POST /api/chat'] = async (req,res) => {
 };
 
 /* ---- integrations: QuickBooks (tax) + Stripe (account monitoring) ---- */
-routes['GET /api/integrations'] = async (req,res) => json(res,200, {
-  quickbooks: { ...ctx.db.settings.integrations.quickbooks, mode: ctx.db.settings.integrations.quickbooks.connected ? 'connected' : 'simulated' },
-  stripe: { ...ctx.db.settings.integrations.stripe, secretKeySet: !!process.env.STRIPE_SECRET_KEY, mode: process.env.STRIPE_SECRET_KEY ? 'live-ready' : 'simulated' },
-  taxRates: Object.entries(TAX_RATES).map(([st, t]) => ({ state: st, name: t.name, rate: t.rate })),
-});
+routes['GET /api/integrations'] = async (req,res) => {
+  const I = ctx.db.settings.integrations, q = I.quickbooks || {};
+  json(res,200,{
+    quickbooks: { configured: quickbooks.configured(), connected: !!q.connected, realmId: q.realmId || '', environment: quickbooks.env(), syncTax: q.syncTax !== false, lastSync: q.lastSync || null,
+      mode: !quickbooks.configured() ? 'not-configured' : q.connected ? 'connected' : 'ready-to-connect' },
+    stripe: { configured: !!ctx.stripeConfigured(), mode: ctx.stripeConfigured() ? 'live' : 'not-configured', lastSync: (I.stripe || {}).lastSync || null },
+    sms: { configured: twilio.configured(), mode: twilio.configured() ? 'twilio' : 'not-configured' },
+    taxRates: Object.entries(TAX_RATES).map(([st, t]) => ({ state: st, name: t.name, rate: t.rate })),
+  });
+};
+/* QuickBooks OAuth2: staff requests an authorize URL, Intuit redirects back to the (public, state-verified) callback */
 routes['POST /api/integrations/quickbooks/connect'] = async (req,res) => {
-  const b = await body(req);
-  const q = ctx.db.settings.integrations.quickbooks;
-  q.connected = true; q.realmId = b.realmId || 'sandbox-realm'; q.clientId = b.clientId || '';
-  q.environment = b.environment || 'sandbox';
-  logActivity(`QuickBooks connected (${q.environment}) — tax sync ${q.syncTax ? 'enabled' : 'disabled'}`); save();
-  json(res,200,{ ok:true, quickbooks: q, note: 'OAuth handshake simulated — drop real Intuit app keys in production to exchange tokens.' });
+  if (!quickbooks.configured()) return json(res,503,{ configured:false, error:'QuickBooks is not configured — set QBO_CLIENT_ID, QBO_CLIENT_SECRET and PUBLIC_URL/QBO_REDIRECT_URI (see README)' });
+  json(res,200,{ ok:true, authorizeUrl: quickbooks.authorizeUrl() });
+};
+routes['GET /api/integrations/quickbooks/callback'] = async (req,res) => {
+  const u = new URL(req.url, 'http://x');
+  const back = (ok, msg) => { res.writeHead(302, { Location: '/admin.html?qbo=' + (ok ? 'connected' : 'error') + (msg ? '&msg=' + encodeURIComponent(msg) : '') }); res.end(); };
+  if (!quickbooks.configured()) return back(false, 'not configured');
+  if (!quickbooks.consumeState(u.searchParams.get('state') || '')) return back(false, 'invalid or expired state');
+  if (u.searchParams.get('error')) return back(false, u.searchParams.get('error'));
+  const code = u.searchParams.get('code'), realm = u.searchParams.get('realmId');
+  if (!code || !realm) return back(false, 'missing code');
+  try {
+    await quickbooks.exchangeCode(ctx.db.settings.integrations.quickbooks, code, realm);
+    logActivity(`QuickBooks connected (${quickbooks.env()})`); save(); back(true);
+  } catch (e) { logActivity('QuickBooks connect failed: ' + e.message); back(false, 'token exchange failed'); }
 };
 routes['POST /api/integrations/quickbooks/disconnect'] = async (req,res) => {
-  Object.assign(ctx.db.settings.integrations.quickbooks, { connected:false, realmId:'', clientId:'' });
+  const q = ctx.db.settings.integrations.quickbooks;
+  await quickbooks.revoke(q); quickbooks.clear(q);
   logActivity('QuickBooks disconnected'); save(); json(res,200,{ ok:true });
 };
 routes['POST /api/integrations/quickbooks/sync-taxes'] = async (req,res) => {
   const q = ctx.db.settings.integrations.quickbooks;
-  if (!q.connected) return json(res,400,{ error:'QuickBooks not connected' });
-  q.lastSync = new Date().toISOString();
-  logActivity(`QuickBooks tax sync complete — ${Object.keys(TAX_RATES).length} state rates verified against QBO Tax Service`);
-  save(); json(res,200,{ ok:true, synced: Object.keys(TAX_RATES).length, lastSync: q.lastSync, rates: TAX_RATES });
+  if (!quickbooks.configured()) return json(res,503,{ configured:false, error:'QuickBooks is not configured' });
+  if (!q.connected) return json(res,409,{ error:'QuickBooks not connected' });
+  try {
+    const r = await quickbooks.api(q, 'query?query=' + encodeURIComponent('select * from TaxRate maxresults 200'), save);
+    const rates = ((r.QueryResponse || {}).TaxRate || []).map(t => ({ id: t.Id, name: t.Name, rate: Number(t.RateValue) || 0, active: t.Active !== false }));
+    q.taxRates = rates; q.lastSync = new Date().toISOString();
+    logActivity(`QuickBooks tax sync complete — ${rates.length} tax rates read from QBO`);
+    save(); json(res,200,{ ok:true, synced: rates.length, lastSync: q.lastSync, rates });
+  } catch (e) {
+    if (e.code === 'NOT_CONNECTED') return json(res,409,{ error: e.message });
+    json(res,502,{ error: 'QuickBooks: ' + e.message });
+  }
 };
 routes['POST /api/integrations/stripe/connect'] = async (req,res) => {
-  const b = await body(req);
-  const s = ctx.db.settings.integrations.stripe;
-  s.connected = true; s.publishableKey = b.publishableKey || ''; s.lastSync = new Date().toISOString();
-  logActivity(`Stripe connected (publishable key ${s.publishableKey ? s.publishableKey.slice(0,10) + '…' : 'none'}; secret key ${process.env.STRIPE_SECRET_KEY ? 'from env' : 'NOT SET — simulated feed'})`); save();
-  json(res,200,{ ok:true, stripe: s, note: process.env.STRIPE_SECRET_KEY ? 'Live key detected — account feed is live.' : 'Set STRIPE_SECRET_KEY env var for the live account feed; running simulated until then.' });
+  if (!ctx.stripeConfigured()) return json(res,503,{ configured:false, error:'Stripe is not configured — set STRIPE_SECRET_KEY (see README)' });
+  try {
+    const bal = await ctx.stripeApi('GET', '/balance');
+    const s = ctx.db.settings.integrations.stripe; s.connected = true; s.lastSync = new Date().toISOString();
+    logActivity('Stripe connection verified'); save();
+    json(res,200,{ ok:true, livemode: !!bal.livemode });
+  } catch (e) { json(res,502,{ error: e.message }); }
 };
 routes['POST /api/integrations/stripe/disconnect'] = async (req,res) => {
-  Object.assign(ctx.db.settings.integrations.stripe, { connected:false, publishableKey:'' });
+  Object.assign(ctx.db.settings.integrations.stripe, { connected:false });
   logActivity('Stripe disconnected'); save(); json(res,200,{ ok:true });
+};
+routes['POST /api/sms/test'] = async (req,res) => {
+  const b = await body(req);
+  if (!twilio.configured()) return json(res,503,{ configured:false, error:'SMS is not configured — set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_FROM (see README)' });
+  try { json(res,200,{ ok:true, ...(await twilio.sendSms(b.to, 'Lines & Logos test message')) }); }
+  catch (e) { json(res,502,{ error: e.message }); }
+};
+/* Twilio status callback: verifies X-Twilio-Signature, updates notification delivery status */
+routes['POST /api/sms/webhook'] = async (req,res) => {
+  const raw = (await ctx.readRaw(req, 64 * 1024)).toString('utf8');
+  const params = Object.fromEntries(new URLSearchParams(raw));
+  const url = (process.env.PUBLIC_URL || '').replace(/\/$/, '') + '/api/sms/webhook';
+  if (!twilio.verifySignature(url, params, req.headers['x-twilio-signature'])) return json(res,403,{ error:'Invalid signature' });
+  const n = params.MessageSid && ctx.db.notifications.find(x => x.providerId === params.MessageSid);
+  if (n && params.MessageStatus) { n.status = params.MessageStatus; save(); }
+  json(res,200,{ ok:true });
 };
 routes['GET /api/stripe/overview'] = async (req,res) => json(res,200, await stripeOverview());
 

@@ -66,37 +66,18 @@ function computePnl(){
     openPayouts: ctx.db.payouts.filter(p => p.status === 'pending').reduce((s,p) => s + p.amount, 0) };
 }
 
-/* Stripe account overview — live via Stripe API when STRIPE_SECRET_KEY is set, otherwise a
- * faithful simulation built from local invoices/payments/payouts (labeled as such). */
-function httpsGetJson(url, headers){
-  return new Promise((resolve, reject) => {
-    const mod = require(url.startsWith('https') ? 'https' : 'http');
-    mod.get(url, { headers }, (r) => { let s=''; r.on('data', c => s += c); r.on('end', () => { try { resolve(JSON.parse(s)); } catch(e){ reject(e); } }); }).on('error', reject);
-  });
-}
+/* Stripe account overview — live Stripe data only. Without STRIPE_SECRET_KEY the result says
+ * so explicitly (no fabricated balances). */
 async function stripeOverview(){
-  const key = process.env.STRIPE_SECRET_KEY || '';
-  if (key) {
-    try {
-      const authH = { Authorization: 'Bearer ' + key };
-      const [bal, charges, payoutsR] = await Promise.all([
-        httpsGetJson('https://api.stripe.com/v1/balance', authH),
-        httpsGetJson('https://api.stripe.com/v1/charges?limit=10', authH),
-        httpsGetJson('https://api.stripe.com/v1/payouts?limit=10', authH),
-      ]);
-      return { source: 'stripe-live', balance: bal, charges: charges.data || [], payouts: payoutsR.data || [] };
-    } catch (e) { return { source: 'stripe-error', error: e.message }; }
-  }
-  const collected = ctx.db.payments.reduce((s,p) => s + p.amount, 0);
-  const paidOut = ctx.db.payouts.filter(p => p.status === 'paid').reduce((s,p) => s + p.amount, 0);
-  return {
-    source: 'simulated',
-    balance: { available: collected - paidOut, pending: ctx.db.invoices.filter(i=>i.status==='sent').reduce((s,i)=>s+i.amount,0), currency: 'usd' },
-    charges: ctx.db.payments.slice().reverse().slice(0,10).map(p => ({ id: p.id, amount: p.amount, status: 'succeeded', method: p.method, created: p.date, invoice: (ctx.db.invoices.find(i=>i.id===p.invoiceId)||{}).number || '—' })),
-    payouts: ctx.db.payouts.slice().reverse().slice(0,10),
-    disputes: [],
-    note: 'Simulated from local books — set STRIPE_SECRET_KEY to switch to the live Stripe account feed.',
-  };
+  if (!ctx.stripeConfigured || !ctx.stripeConfigured())
+    return { source: 'not-configured', configured: false, charges: [], payouts: [], disputes: [],
+      note: 'Stripe is not configured — set STRIPE_SECRET_KEY to see live balance, charges and payouts.' };
+  try {
+    const [bal, charges, payoutsR, disputes] = await Promise.all([
+      ctx.stripeApi('GET', '/balance'), ctx.stripeApi('GET', '/charges', { limit: 10 }),
+      ctx.stripeApi('GET', '/payouts', { limit: 10 }), ctx.stripeApi('GET', '/disputes', { limit: 10 })]);
+    return { source: 'stripe-live', configured: true, balance: bal, charges: charges.data || [], payouts: payoutsR.data || [], disputes: disputes.data || [] };
+  } catch (e) { return { source: 'stripe-error', configured: true, error: e.message, charges: [], payouts: [], disputes: [] }; }
 }
 
 /* contractor payroll — aggregates time entries into payout rows */
@@ -110,7 +91,7 @@ function runPayroll(){
       regular: r.regular, overtime: r.overtime, rate: r.rate, amount: r.amount,
       periodStart: sum.periodStart, periodEnd: sum.periodEnd,
       onsiteMin: r.onsiteTodayMin, trackedMin: r.trackedTodayMin,
-      status: 'pending', createdAt: new Date().toISOString(), method: 'Stripe transfer (simulated)' };
+      status: 'pending', createdAt: new Date().toISOString(), method: 'manual' };
     ctx.db.payouts.push(p);
     ctx.db.timeEntries.filter(t => t.employeeId === r.employeeId && t.date >= sum.periodStart && !t.paidOut)
       .forEach(t => t.paidOut = p.id);
@@ -129,9 +110,9 @@ function payPayout(id){
   const p = ctx.db.payouts.find(p => p.id === id); if (!p) return { error: 'Payout not found' };
   if (p.status === 'paid') return { error: 'Already paid' };
   p.status = 'paid'; p.paidAt = new Date().toISOString();
-  p.transferRef = 'tr_sim_' + crypto.randomBytes(6).toString('hex');
+  p.method = 'manual'; p.transferRef = 'manual-' + p.id;   // payment is made outside the app; this records it
   ctx.db.expenses.push({ id: uid('x'), date: p.paidAt.slice(0,10), category: 'Payroll', vendor: p.employee, amount: p.amount, note: `Contractor payout ${p.id} (${p.hours}h)` });
-  notify(ctx.db.settings.quotes.approvalEmail, `Payout sent — ${p.employee}`, `$${p.amount.toLocaleString()} transferred (${p.transferRef}). Logged as Payroll expense.`, ['in-app']);
+  notify(ctx.db.settings.quotes.approvalEmail, `Payout recorded — ${p.employee}`, `$${p.amount.toLocaleString()} marked paid (${p.transferRef}). Logged as Payroll expense.`, ['in-app']);
   logActivity(`Payout paid: ${p.employee} $${p.amount.toLocaleString()} (${p.transferRef})`);
   save();
   return p;
@@ -192,12 +173,12 @@ function requestAffiliatePayout(aff){
 function payAffiliate(aff, amount){
   ctx.db.commissions.filter(c => c.affiliateId === aff.id && ['pending','approved'].includes(c.status))
     .forEach(c => { c.status = 'paid'; c.paidAt = new Date().toISOString(); });
-  const ref = 'tr_aff_' + crypto.randomBytes(6).toString('hex');
+  const ref = 'manual-aff-' + crypto.randomBytes(4).toString('hex');
   ctx.db.payouts.push({ id: uid('po'), employeeId: null, employee: aff.name + ' (affiliate)', hours: 0, rate: 0, amount,
-    periodStart: '', periodEnd: new Date().toISOString().slice(0,10), status: 'paid', paidAt: new Date().toISOString(), method: 'Stripe transfer (simulated)', transferRef: ref });
+    periodStart: '', periodEnd: new Date().toISOString().slice(0,10), status: 'paid', paidAt: new Date().toISOString(), method: 'manual', transferRef: ref });
   ctx.db.expenses.push({ id: uid('x'), date: new Date().toISOString().slice(0,10), category: 'Affiliate commission', vendor: aff.name, amount, note: 'Affiliate payout ' + ref });
-  notifyAffiliate(aff, `Payout sent: $${amount.toLocaleString()}`, `Transfer ${ref} to ${aff.payoutMethod || 'your account on file'}. Thank you for promoting Lines & Logos!`);
-  notify(ctx.db.settings.quotes.approvalEmail, `Affiliate payout sent — ${aff.name}`, `$${amount.toLocaleString()} (${ref}). Logged as Affiliate commission expense.`, ['in-app']);
+  notifyAffiliate(aff, `Payout recorded: $${amount.toLocaleString()}`, `Payment ${ref} to ${aff.payoutMethod || 'your account on file'}. Thank you for promoting Lines & Logos!`);
+  notify(ctx.db.settings.quotes.approvalEmail, `Affiliate payout recorded — ${aff.name}`, `$${amount.toLocaleString()} (${ref}). Logged as Affiliate commission expense.`, ['in-app']);
   logActivity(`Affiliate payout paid: ${aff.name} $${amount.toLocaleString()} (${ref})`);
 }
 
@@ -518,13 +499,7 @@ routes['POST /api/golive/launch-date'] = async (req,res) => {
   logActivity(`Go Live: launch date set to ${b.launchDate} (${sync.events} milestone(s), ${sync.reminders} reminder(s) scheduled)`);
   json(res, 200, { launchDate: b.launchDate, sync });
 };
-routes['POST /api/golive/erase-demo'] = async (req,res) => {
-  const u = gate(req, res, ['owner','admin']); if (!u) return;
-  const b = await body(req);
-  if (b.confirm !== 'ERASE') return json(res,400,{error:'Type ERASE to confirm'});
-  try { json(res, 200, goLive.eraseDemo(ctx.db, goliveCtx())); }
-  catch (e) { json(res, 400, { error: e.message }); }
-};
+routes['POST /api/golive/erase-demo'] = async (req,res) => json(res,410,{ error:'No demo content ships with this app; bulk erase was removed to protect real data.' });
 routes['POST /api/golive/go'] = async (req,res) => {
   const u = gate(req, res, ['owner','admin']); if (!u) return;
   try { json(res, 200, goLive.goLive(ctx.db, goliveCtx())); }

@@ -1,12 +1,5 @@
 /* Customer dashboard views engine (shared globals: $, api, esc, fmt$, toast, ME, JOBS...) */
-const DEMO={jobs:[
-  {id:'j1',title:'Wall Wrap — Fieldhouse Entry',status:'scheduled',when:'2026-12-03',crew:'Crew B',value:8400},
-  {id:'j2',title:'Gym Floor Refinish — Main Court',status:'in-progress',when:'2026-11-26',crew:'Crew A',value:36000}],
- invoices:[
-  {id:'INV-1042',status:'sent',issued:'2026-11-10',amount:18000,deposit:3600},
-  {id:'INV-1037',status:'paid',issued:'2026-10-02',amount:8400}],
- quotes:[{id:'Q-4471',title:'Court restripe + logo package',amount:6100,status:'open',expires:'2026-12-01'}],
- contracts:[{id:'C-2201',title:'Gym Floor Refinish — Main Court',status:'signed',amount:36000},{id:'C-2202',title:'Wall Wrap — Fieldhouse Entry',status:'sent',amount:8400}]};
+const EMPTY={jobs:[],invoices:[],quotes:[],contracts:[]};
 async function loadAll(){
   const blog=await api('/api/blog').catch(()=>[]);
   BLOG=blog||[];
@@ -15,8 +8,8 @@ async function loadAll(){
 }
 async function getData(){
   const j=await api('/api/client/'+(ME.customerToken||ME.username)).catch(()=>({error:true}));
-  const src=(j.error)?DEMO:j;
-  JOBS=src.jobs||DEMO.jobs;INVOICES=src.invoices||DEMO.invoices;QUOTES=src.quotes||DEMO.quotes;CONTRACTS=src.contracts||DEMO.contracts;
+  const src=(j.error)?EMPTY:j;
+  JOBS=src.jobs||[];INVOICES=src.invoices||[];QUOTES=src.quotes||[];CONTRACTS=src.contracts||[];
   return src;
 }
 const VIEWS={
