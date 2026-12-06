@@ -30,3 +30,8 @@ Legend: ✅ done in this change · ⚠️ open (needs owner decision/infra) · P
 3. Run axe/Lighthouse and fix contrast issues (#19).
 4. Move to Postgres + shared rate limiting before multi-instance deploys (#14).
 5. Add a metrics endpoint and per-route tests (#18).
+
+## Update: simulated data removal
+- ✅ Server seed now empty (no users, accounts, prospects, invoices, activity…); only settings and reusable templates (checklists, wiki SOPs) remain. `LL_DEMO_USERS` removed.
+- ✅ `/api/forgot` no longer returns the reset link (account-takeover risk).
+- ⚠️ Open: client-side demo mode in `assets/os.js` (`demoSeed`, `?demo=1`, `portal-views.js`, `affiliate.html`, `login.html` demo tokens) still ships sample data; simulated Stripe/QuickBooks/SMS modes remain labeled "simulated"; metrics endpoint, rate-limit eviction, axe contrast run, `npm audit` not done.

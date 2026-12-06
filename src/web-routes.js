@@ -392,9 +392,9 @@ routes['POST /api/forgot'] = async (req,res) => {                     // public 
   ctx.db.passwordResets.push({ token, email: u.email, expires: Date.now() + 3600e3, used: false });
   const url = '/forgot.html?token=' + token;
   sendEmail(u.email, 'Reset your Lines & Logos password',
-    `Hi ${u.name},\n\nUse this link within 1 hour to set a new password:\n\nhttp://localhost:3001${url}\n\nIf you didn't request this, ignore this email.\n— Lines & Logos`);
+    `Hi ${u.name},\n\nUse this link within 1 hour to set a new password:\n\n${process.env.PUBLIC_URL||'http://localhost:3001'}${url}\n\nIf you didn't request this, ignore this email.\n— Lines & Logos`);
   logActivity(`Password reset issued for ${u.email}`);
-  save(); json(res,200,{ ok:true, message:'If an account matches that email, reset instructions have been sent.', resetUrl: url });  // demo surfaces the link; email is also in the outbox
+  save(); json(res,200,{ ok:true, message:'If an account matches that email, reset instructions have been sent.' });  // never return the link: it would allow account takeover by email
 };
 routes['POST /api/reset'] = async (req,res) => {                      // public — consumes token
   const b = await body(req);
