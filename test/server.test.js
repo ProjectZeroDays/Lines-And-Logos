@@ -99,3 +99,16 @@ test('first-run owner setup issues a working session token', async () => {
   const me = await get('/api/me', { Authorization: 'Bearer ' + r.body.token });
   assert.strictEqual(me.status, 200);
 });
+
+test('public forms reject malformed input', async () => {
+  const post = (p, b) => new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port: PORT, path: p, method: 'POST', headers: { 'Content-Type': 'application/json' } }, res => {
+      let d = ''; res.on('data', c => d += c); res.on('end', () => resolve(res.statusCode));
+    }); req.on('error', reject); req.end(JSON.stringify(b));
+  });
+  assert.strictEqual(await post('/api/inquiry', { message: 'hi', email: 'nope' }), 400);
+  assert.strictEqual(await post('/api/apply', { firstName: 'A', lastName: 'B', email: 'bad' }), 400);
+  assert.strictEqual(await post('/api/apply', { firstName: { x: 1 }, lastName: 'B', email: 'a@b.co' }), 400);
+  assert.strictEqual(await post('/api/reset', { token: 'x', password: 'short' }), 400);
+  assert.strictEqual(await post('/api/forgot', { email: 123 }), 400);
+});

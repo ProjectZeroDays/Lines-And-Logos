@@ -396,7 +396,6 @@ routes['POST /api/passkey/register'] = async (req,res) => {           // auth re
 };
 routes['POST /api/passkey/login'] = async (req,res) => {              // public — device-bound key check
   const b = await body(req);
-  if (typeof b.email !== 'string' || b.email.length > 254) return json(res,400,{error:'Valid email required'});
   const u = ctx.db.users.find(u => u.email === b.email);
   const pk = u && (u.passkeys||[]).find(p => p.keyHash === hash(b.key||''));
   if (!pk) return json(res,401,{error:'Unknown passkey'});
@@ -404,6 +403,7 @@ routes['POST /api/passkey/login'] = async (req,res) => {              // public 
 };
 routes['POST /api/forgot'] = async (req,res) => {                     // public — emails a reset link (never returned in the response)
   const b = await body(req);
+  if (typeof b.email !== 'string' || b.email.length > 254) return json(res,400,{error:'Valid email required'});
   const u = ctx.db.users.find(u => u.email === b.email);
   if (!u) return json(res,200,{ ok:true, message:'If an account matches that email, reset instructions have been sent.' });  // neutral — no enumeration
   const token = crypto.randomBytes(24).toString('hex');
@@ -567,7 +567,9 @@ routes['POST /api/apply'] = async (req,res) => {
     b = await body(req);
   }
   if (!b.firstName || !b.lastName) return json(res,400,{error:'First and last name are required.'});
-  if (!b.email) return json(res,400,{error:'Email is required.'});
+  if (typeof b.firstName !== 'string' || typeof b.lastName !== 'string') return json(res,400,{error:'Invalid name.'});
+  if (typeof b.email !== 'string' || !EMAIL_RE.test(b.email.trim())) return json(res,400,{error:'A valid email is required.'});
+  b.email = b.email.trim();
   const truthy = (v) => v === true || v === 'true' || v === 'on' || v === '1';
   const rec = (s) => s >= 80 ? 'strong' : s >= 60 ? 'maybe' : 'weak';
   const s = agents.scoreApplicant(b);
